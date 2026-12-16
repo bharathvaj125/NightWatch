@@ -68,7 +68,8 @@ def verify_signature(payload: bytes, signature_b64: str, jwk: dict) -> bool:
 
 
 def reporter_id(jwk: dict) -> str:
-    return hashlib.sha256(json.dumps({"x": jwk.get("x"), "y": jwk.get("y")}, sort_keys=True).encode()).hexdigest()[:16]
+    # Must match web/shared/sign.js reporterId(): JSON.stringify({x, y}) has no spaces.
+    return hashlib.sha256(json.dumps({"x": jwk.get("x"), "y": jwk.get("y")}, separators=(",", ":")).encode()).hexdigest()[:16]
 
 
 def screen_photo_score(image_bytes: bytes) -> float:

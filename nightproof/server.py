@@ -14,6 +14,7 @@ from pathlib import Path
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.concurrency import run_in_threadpool
 
 from . import __version__, config, geo, services
 from .copilot import Copilot, draft_notice
@@ -73,18 +74,20 @@ def create_app(db_path=None, seed: bool | None = None) -> FastAPI:
         from .vision import check_vehicle
         flashes = [await read(f) for f in flash]
         try:
-            r = check_vehicle([f for f in flashes if f], await read(noflash), vehicle_class, engine_running,
-                              box(plate_box), box(vehicle_box))
+            nf = await read(noflash)
+            r = await run_in_threadpool(check_vehicle, [f for f in flashes if f], nf, vehicle_class, engine_running,
+                                        box(plate_box), box(vehicle_box))
         except ValueError as e:
             raise HTTPException(400, str(e))
-        return services.record_visibility(ledger, r, lat if save else None, lon if save else None)
+        return await run_in_threadpool(services.record_visibility, ledger, r, lat if save else None, lon if save else None)
 
     @app.post("/api/visibility/card")
     async def card(flash: UploadFile = File(...), noflash: UploadFile | None = File(None),
                    ref_box: str = Form(""), test_box: str = Form(""), card_side: str = Form("left")):
         from .vision import check_tape
         try:
-            return check_tape(await read(flash), await read(noflash), box(ref_box), box(test_box), card_side)
+            fl, nf = await read(flash), await read(noflash)
+            return await run_in_threadpool(check_tape, fl, nf, box(ref_box), box(test_box), card_side)
         except ValueError as e:
             raise HTTPException(400, str(e))
 
@@ -102,10 +105,12 @@ def create_app(db_path=None, seed: bool | None = None) -> FastAPI:
             p = Path(td) / ("clip" + Path(video.filename or "a.mp4").suffix)
             p.write_bytes(data)
             try:
-                r = analyse_video(p, ego_kmh=ego_kmh, gps=gps_d, hfov_deg=hfov_deg)
+                # CPU-heavy (about a minute on a small server): keep it off the event loop
+                # so other requests and the host's health check still get answers.
+                r = await run_in_threadpool(analyse_video, p, ego_kmh=ego_kmh, gps=gps_d, hfov_deg=hfov_deg)
             except ValueError as e:
                 raise HTTPException(400, str(e))
-        return services.record_patrol(ledger, r)
+        return await run_in_threadpool(services.record_patrol, ledger, r)
 
     def load_drive_gps(text):
         from .vibration.ingest import _read
@@ -124,12 +129,12 @@ def create_app(db_path=None, seed: bool | None = None) -> FastAPI:
         text = (await read(motion)).decode("utf-8", "replace")
         gtext = (await read(gps)).decode("utf-8", "replace") if gps is not None else None
         try:
-            drive = load_drive(text, gtext)
+            drive = await run_in_threadpool(load_drive, text, gtext)
         except ValueError as e:
             raise HTTPException(400, str(e))
         if "lat" not in drive:
             raise HTTPException(400, "motion log has no GPS; add lat/lon columns or a GPS file")
-        return services.record_vibration(ledger, drive, night=night)
+        return await run_in_threadpool(services.record_vibration, ledger, drive, night=night)
 
     # ----------------------------------------------------------- reports
     @app.post("/api/reports")
@@ -186,7 +191,8 @@ def create_app(db_path=None, seed: bool | None = None) -> FastAPI:
         if method == "flash_check" and flash is not None:
             from .vision import check_vehicle
             cls = "heavy"
-            r = check_vehicle(await read(flash), await read(noflash), cls)
+            fl, nf = await read(flash), await read(noflash)
+            r = await run_in_threadpool(check_vehicle, fl, nf, cls)
             media = services.save_media(r.pop("_annotated"))
             measurement.update({"verdict": r["verdict"], "score": r["score"], "reasons": r["reasons"]})
             fixed = r["verdict"] == "PASS"
@@ -196,7 +202,7 @@ def create_app(db_path=None, seed: bool | None = None) -> FastAPI:
         elif method == "vibration" and motion is not None:
             from .vibration import analyse
             drive = load_drive((await read(motion)).decode("utf-8", "replace"))
-            res = analyse(drive)
+            res = await run_in_threadpool(analyse, drive)
             near_ev = [e for e in res["events"] if e.get("lat") and geo.haversine(e["lat"], e["lon"], h["lat"], h["lon"]) < 30]
             near_seg = [s for s in res["segments"] if geo.haversine(s["lat"], s["lon"], h["lat"], h["lon"]) < 80]
             passed = bool(near_seg) or any(geo.haversine(float(a), float(b), h["lat"], h["lon"]) < 30

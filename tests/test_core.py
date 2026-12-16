@@ -168,3 +168,12 @@ def test_copilot_claude_path_and_fallback(monkeypatch, tmp_path):
         transport=httpx.MockTransport(lambda q: httpx.Response(401, json={"type": "error", "error": {"type": "authentication_error", "message": "x"}})))))
     r = c.ask("What does rule 104 say?")
     assert r["engine"] == "offline" and "unavailable" in r["note"]
+
+
+def test_reporter_id_matches_browser():
+    """sign.js hashes JSON.stringify({x, y}) (no spaces); the server must agree or 'My reports' is empty."""
+    import hashlib
+    from nightproof.ledger.originality import reporter_id
+    jwk = {"kty": "EC", "x": "abc", "y": "def"}
+    browser = hashlib.sha256('{"x":"abc","y":"def"}'.encode()).hexdigest()[:16]
+    assert reporter_id(jwk) == browser

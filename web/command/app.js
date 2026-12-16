@@ -221,7 +221,7 @@ function renderAnalyse(p) {
     } catch (e) { box.textContent = e.message; }
   };
   $("#go2").onclick = async () => {
-    const box = $("#r2"); box.innerHTML = '<span class="spinner"></span> analysing (about 25 s for 30 s of video)...';
+    const box = $("#r2"); box.innerHTML = '<span class="spinner"></span> analysing (about 30 s on a laptop, up to 90 s on the free online server)...';
     try {
       const v = $("#pv").files[0] || (s3 && await fetchFile("/demo-assets/patrol_demo.mp4"));
       const g = $("#pg").files[0] || (s3 && await fetchFile("/demo-assets/patrol_gps.csv"));
