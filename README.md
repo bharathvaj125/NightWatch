@@ -22,10 +22,10 @@ Four parts, one ledger:
 
 | Part | Who | What it does | Status |
 |---|---|---|---|
-| **Drive** (`/drive/`) | drivers, fleets | Legal, posted and *safe-tonight* speed for the stretch ahead; voice warning of dark trucks, humps and potholes; self-check of your own rear with the phone torch; records road roughness from a bus or van | working |
-| **Report** (`/report/`) | citizens | In-app photo only, signed on the phone with location and time; offline queue; status of your reports | working |
+| **Drive** (`/drive/`) | drivers, fleets | Navigation-style 3D map that follows the car (heading up); banner counting down to the next hazard; legal, posted and *safe-tonight* speed signs; voice warning of dark trucks, humps and potholes; self-check of your own rear with the phone torch; records road roughness from a bus or van | working |
+| **Report** (`/report/`) | citizens | In-app photo only, signed on the phone with location and time; map of open hazards already reported nearby; offline queue; a tracker for each report (reported, assigned, fix reported, verified fixed) | working |
 | **Watch** (patrol dashcam, vibration uploads) | NHAI patrol, RTO, transport fleets | Finds stopped heavy vehicles that return little light from a night dashcam clip; finds humps, potholes and rough road from phone motion | working on recorded data |
-| **Command** (`/command/`) | NHAI, police, PWD, RTO | Map of stretches coloured by safe speed vs posted; action queue; evidence; owner routing; draft notices; verify-to-close; before/after proof; officer copilot | working |
+| **Command** (`/command/`) | NHAI, police, PWD, RTO | Vector map (night, day, satellite; 3D tilt; clustering; heatmap) of stretches coloured by safe speed vs posted; search for hazards, km or places; right-click anywhere for the safe speed there; speed profile along the road; action queue; evidence; owner routing; draft notices; verify-to-close; before/after proof; officer copilot | working |
 
 ### The 16 features and how far each is built
 
@@ -114,12 +114,13 @@ and Report keep working with no signal (reports wait in a queue and send later).
 
 Deploy: on Render choose New > Blueprint and pick this repository; `render.yaml` does the rest (free plan,
 HTTPS included, so phone cameras and sensors work). The free plan sleeps after 15 idle minutes and keeps no disk,
-so the demo ledger is rebuilt at each deploy and live reports are lost on restart.
+so the demo ledger is rebuilt at each deploy and live reports are lost on restart. A blueprint made from a public
+repository URL does not deploy on push: after each push open the service and choose Manual Deploy > Deploy latest commit.
 
 Other commands:
 
 ```
-python -m pytest -q                 # 16 tests, about 30 s
+python -m pytest -q                 # 17 tests, about 30 s
 python scripts/run_eval.py          # metrics -> results/eval.md
 python scripts/make_demo_assets.py  # re-render synthetic samples and the patrol demo clip
 python scripts/make_explainer.py    # render the 53-second explainer video (needs: pip install imageio-ffmpeg)
@@ -193,7 +194,7 @@ Measure: dark trucks found per patrol night, share of fleets fixing tape within 
 ```
 app.py                 start the server
 nightproof/            vision, speed, vibration, patrol, ledger, copilot, server
-web/                   story page, command, drive, report apps (plain JS, Canvas, Leaflet)
+web/                   story page, command, drive, report apps (plain JS, Canvas, MapLibre GL)
 rules/rules.md         rules the copilot may cite
 scripts/               demo assets, evaluation, calibration
 tests/                 pytest
@@ -202,6 +203,7 @@ data/ results/ docs/   samples, demo data, metrics, work plan
 
 ## Credits
 
-OpenCV, NumPy, Pillow, FastAPI, Uvicorn, cryptography, Leaflet, OpenStreetMap contributors (map data and tiles),
-OSRM (route geometry). Optional: Claude by Anthropic for the copilot. Figures from MoRTH, IRC, FHWA and the
+OpenCV, NumPy, Pillow, FastAPI, Uvicorn, cryptography, MapLibre GL JS, OpenFreeMap and OpenMapTiles (vector map tiles),
+OpenStreetMap contributors (map data), Esri World Imagery (satellite view), Photon by komoot (place search; the
+text typed into the Command search box is sent to it), OSRM (route geometry). Optional: Claude by Anthropic for the copilot. Figures from MoRTH, IRC, FHWA and the
 Noida reflectivity tests are cited in `rules/rules.md` and the team's research document.

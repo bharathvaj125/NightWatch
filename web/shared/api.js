@@ -24,3 +24,20 @@ export async function fetchFile(url, name) {
   const b = await (await fetch(url)).blob();
   return new File([b], name || url.split("/").pop(), { type: b.type });
 }
+export function toast(msg, kind = "") {
+  let box = document.getElementById("toasts");
+  if (!box) { box = document.createElement("div"); box.id = "toasts"; document.body.appendChild(box); }
+  const t = document.createElement("div"); t.className = "toast " + kind; t.textContent = msg; box.appendChild(t);
+  setTimeout(() => { t.classList.add("out"); setTimeout(() => t.remove(), 300); }, kind === "err" ? 5000 : 3000);
+}
+export const fmtDist = (m) => (m >= 1000 ? `${(m / 1000).toFixed(m >= 10000 ? 0 : 1)} km` : `${Math.round(m / 10) * 10} m`);
+// Ring gauge for a 0-100 score; call animateGauges(container) after inserting it.
+export function gauge(score, verdict, size = 72) {
+  const c = { PASS: "#3ccf6e", WARN: "#f5a524", FAIL: "#f0484a" }[verdict] || "#6b7785", h = size / 2, r = h - 9, L = 2 * Math.PI * r;
+  const k = Math.max(0, Math.min(1, (score ?? 0) / 100));
+  return `<svg width="${size}" height="${size}" viewBox="0 0 ${size} ${size}"><circle cx="${h}" cy="${h}" r="${r}" fill="none" stroke="#243040" stroke-width="7"/>
+    <circle class="g-arc" cx="${h}" cy="${h}" r="${r}" fill="none" stroke="${c}" stroke-width="7" stroke-linecap="round" stroke-dasharray="${L}" stroke-dashoffset="${L}"
+      transform="rotate(-90 ${h} ${h})" style="transition:stroke-dashoffset 1.1s cubic-bezier(.2,.7,.2,1)" data-to="${L * (1 - k)}"/>
+    <text x="${h}" y="${h + 6}" text-anchor="middle" fill="#e6edf3" font-size="${Math.round(size / 4.2)}" font-weight="800">${score != null ? Math.round(score) : "–"}</text></svg>`;
+}
+export const animateGauges = (el) => requestAnimationFrame(() => requestAnimationFrame(() => el.querySelectorAll(".g-arc").forEach((a) => (a.style.strokeDashoffset = a.dataset.to))));

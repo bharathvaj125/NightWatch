@@ -7,39 +7,61 @@
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="/shared/icon-192.png">
 <title>NightProof Report</title>
-<link rel="stylesheet" href="/shared/np.css">
-<style>
-  body { max-width: 520px; margin: 0 auto; }
-  header { padding: 10px 14px; border-bottom: 1px solid var(--line); }
-  main { padding: 12px; display: flex; flex-direction: column; gap: 12px; }
-  .kinds { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-  .kinds button { padding: 14px 8px; font-size: 15px; } .kinds button.on { border-color: var(--accent); color: var(--accent); }
-  video, #shot { width: 100%; border-radius: 10px; background: #000; }
-  textarea { width: 100%; min-height: 60px; }
-</style>
+<link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css"
+      integrity="sha384-MinO0mNliZ3vwppuPOUnGa+iq619pfMhLVUXfC4LHwSCvF9H+6P/KO4Q7qBOYV5V" crossorigin="anonymous">
+<link rel="stylesheet" href="/shared/np.css?v=5">
+<link rel="stylesheet" href="report.css?v=4">
 </head>
 <body>
 <div id="demo" class="demo-banner" hidden>DEMO server: reports go to a demo ledger.</div>
-<header><b>◐ <span id="brand">NightProof</span> Report</b> <span class="muted small">a road hazard, with proof</span></header>
+<header>
+  <div><b>◐ <span id="brand">NightProof</span> Report</b><div class="muted small">A road hazard, with proof</div></div>
+  <span id="net" class="pill">online</span>
+</header>
+<ol class="steps" id="steps"><li data-s="1" class="on"><i>1</i>What</li><li data-s="2"><i>2</i>Photo</li><li data-s="3"><i>3</i>Send</li></ol>
 <main>
-  <div class="kinds" id="kinds">
-    <button data-k="dark_vehicle">🚛 Truck parked without lights</button>
-    <button data-k="damaged_road">🕳 Pothole / broken road</button>
-    <button data-k="hump">〰 Unmarked speed breaker</button>
-    <button data-k="missing_sign">🚧 Missing sign or marking</button>
-    <button data-k="obstruction">⛔ Obstruction on road</button>
-    <button data-k="other">• Something else</button>
-  </div>
-  <video id="cam" playsinline muted hidden></video>
-  <img id="shot" hidden alt="your photo">
-  <div class="row"><button id="open">Open camera</button><button class="primary" id="take" disabled>Take photo</button></div>
-  <textarea id="note" maxlength="500" placeholder="What is it? (optional)"></textarea>
-  <button class="primary" id="send" disabled>Send report</button>
-  <div id="out"></div>
-  <div class="card small muted">Photos must be taken in this app, at the spot, now. The app adds your location and time and signs the photo on your phone, so it cannot be changed later. Your identity is a random key on this phone; nothing else is sent.</div>
-  <h4>Queued (offline)</h4><div id="queue" class="small muted">none</div>
-  <h4>My reports</h4><div id="mine" class="small"></div>
+  <section>
+    <h3>What did you see?</h3>
+    <div class="kinds" id="kinds">
+      <button data-k="dark_vehicle"><span>🚛</span>Truck parked without lights</button>
+      <button data-k="damaged_road"><span>🕳</span>Pothole or broken road</button>
+      <button data-k="hump"><span>〰</span>Unmarked speed breaker</button>
+      <button data-k="missing_sign"><span>🚧</span>Missing sign or marking</button>
+      <button data-k="obstruction"><span>⛔</span>Obstruction on road</button>
+      <button data-k="other"><span>•</span>Something else</button>
+    </div>
+  </section>
+
+  <section>
+    <h3>Take the photo here, now</h3>
+    <div class="vf" id="vf">
+      <video id="cam" playsinline muted hidden></video>
+      <img id="shot" hidden alt="your photo">
+      <div class="vf-empty" id="vf-empty"><div style="font-size:42px">📷</div><button class="primary" id="open">Open camera</button></div>
+      <div class="corners" id="corners" hidden><i></i><i></i><i></i><i></i></div>
+      <div class="loc" id="loc" hidden></div>
+      <div class="flash" id="flash"></div>
+    </div>
+    <div class="row center"><button class="shutter" id="take" disabled aria-label="Take photo"><span></span></button>
+      <button class="ghost" id="retake" hidden>↺ Retake</button></div>
+    <div id="mapbox" hidden><div id="rmap"></div><div id="nearby" class="small"></div></div>
+  </section>
+
+  <section>
+    <textarea id="note" maxlength="500" placeholder="Anything else? (optional) e.g. 'left lane, near the petrol pump'"></textarea>
+    <button class="primary send" id="send" disabled>Send report</button>
+    <div id="out"></div>
+  </section>
+
+  <div class="card small muted">🔒 Photos must be taken in this app, at the spot, now. The app adds your location and time and signs the photo on your phone, so it cannot be changed later. Your identity is a random key on this phone; nothing else is sent.</div>
+  <section>
+    <h3>My reports</h3>
+    <div id="queue" class="small muted"></div>
+    <div id="mine" class="mine"></div>
+  </section>
 </main>
-<script type="module" src="report.js"></script>
+<script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"
+        integrity="sha384-SYKAG6cglRMN0RVvhNeBY0r3FYKNOJtznwA0v7B5Vp9tr31xAHsZC0DqkQ/pZDmj" crossorigin="anonymous"></script>
+<script type="module" src="report.js?v=4"></script>
 </body>
 </html>

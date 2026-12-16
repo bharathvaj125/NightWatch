@@ -7,60 +7,84 @@
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="/shared/icon-192.png">
 <title>NightProof Drive</title>
-<link rel="stylesheet" href="/shared/np.css">
-<style>
-  body { max-width: 520px; margin: 0 auto; display: flex; flex-direction: column; min-height: 100%; }
-  header { padding: 10px 14px; display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--line); }
-  main { padding: 12px; display: flex; flex-direction: column; gap: 12px; }
-  .speeds { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; text-align: center; }
-  .speeds .v { font-size: 40px; font-weight: 800; } .speeds .l { font-size: 11px; color: var(--muted); }
-  .safe .v { color: var(--warn); }
-  #now { text-align: center; } #now .big { font-size: 84px; }
-  #now.over .big { color: var(--fail); }
-  .alert { padding: 12px; border-radius: 10px; background: #3a1414; border: 1px solid var(--fail); font-size: 17px; font-weight: 600; }
-  .tabs { display: flex; gap: 6px; } .tabs button { flex: 1; } .tabs button.on { border-color: var(--accent); color: var(--accent); }
-  video { width: 100%; border-radius: 10px; background: #000; }
-</style>
+<link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css"
+      integrity="sha384-MinO0mNliZ3vwppuPOUnGa+iq619pfMhLVUXfC4LHwSCvF9H+6P/KO4Q7qBOYV5V" crossorigin="anonymous">
+<link rel="stylesheet" href="/shared/np.css?v=5">
+<link rel="stylesheet" href="drive.css?v=4">
 </head>
-<body>
-<div id="demo" class="demo-banner" hidden>DEMO road data (synthetic). Simulate mode drives the NH-16 pilot section.</div>
-<header><b>◐ <span id="brand">NightProof</span> Drive</b>
-  <select id="veh"><option value="goods">Truck</option><option value="bus">Bus</option><option value="car" selected>Car</option>
-    <option value="motorcycle">Motorcycle</option><option value="three_wheeler">Auto</option></select></header>
-<main>
-  <div class="tabs"><button data-t="drive" class="on">Drive</button><button data-t="check">Self-check</button><button data-t="record">Record road</button></div>
+<body class="drive">
+<div id="demo" class="demo-banner" hidden>DEMO road data (synthetic). Simulate drives the NH-16 pilot section at night.</div>
 
-  <section id="t-drive">
-    <div id="now" class="card"><div class="big" id="spd">--</div><div class="muted">km/h now</div></div>
-    <div class="speeds" style="margin-top:10px">
-      <div class="card"><div class="v" id="legal">--</div><div class="l">legal limit</div></div>
-      <div class="card"><div class="v" id="posted">--</div><div class="l">posted</div></div>
-      <div class="card safe"><div class="v" id="safe">--</div><div class="l">safe tonight</div></div>
+<section id="t-drive" class="view">
+  <div id="nmap"></div>
+  <div id="banner" class="banner calm" aria-live="polite">
+    <div class="bi" id="b-ico">🛣</div>
+    <div><div class="bd" id="b-big">Ready</div><div class="bt" id="b-text">Start GPS, or Simulate the NH-16 demo at night</div></div>
+  </div>
+  <div id="next" class="next small" hidden></div>
+  <button id="recenter" class="fab" hidden>◎ Re-centre</button>
+  <div class="cluster">
+    <div id="now" class="bubble"><b id="spd">--</b><small>km/h</small></div>
+    <div class="sg"><b id="posted">--</b><small>posted</small></div>
+    <div class="sg safe" id="safe-sg"><b id="safe">--</b><small>safe now</small></div>
+  </div>
+  <div class="sheet" id="sheet">
+    <div class="grab"></div>
+    <div class="row between">
+      <div class="where"><b>◐ <span id="brand">NightProof</span> Drive</b><div id="why" class="small muted">Phone mounted, screen on. Voice warns about hazards ahead.</div></div>
+      <select id="veh" aria-label="Vehicle"><option value="goods">🚛 Truck</option><option value="bus">🚌 Bus</option><option value="car" selected>🚗 Car</option>
+        <option value="motorcycle">🏍 Motorcycle</option><option value="three_wheeler">🛺 Auto</option></select>
     </div>
-    <div id="why" class="small muted" style="margin:8px 2px"></div>
-    <div id="alerts" style="display:flex;flex-direction:column;gap:8px"></div>
-    <div class="row" style="margin-top:10px">
-      <button class="primary" id="gps">Start (GPS)</button><button id="sim">Simulate drive</button>
-      <label class="small row"><input type="checkbox" id="voice" checked> voice</label>
+    <div class="row">
+      <button class="primary big" id="gps">▶ Start with GPS</button>
+      <button class="big" id="sim">🎬 Simulate</button>
+      <button class="big danger" id="end" hidden>■ End drive</button>
+      <label class="switch"><input type="checkbox" id="voice" checked><span>🔊 Voice</span></label>
     </div>
-    <div class="small muted" id="status">Phone mounted, screen on. Voice warns about hazards ahead. Nothing is sent except your position to look up the road.</div>
-  </section>
+    <div class="small muted" id="status">Legal limit for this vehicle here: <b id="legal">--</b> km/h. Only your position is sent, to look up the road.</div>
+  </div>
+</section>
 
-  <section id="t-check" hidden>
-    <div class="card small">Check your own vehicle's rear at night: stand 5 to 10 m behind it, plate in view. The app takes one photo with the torch and one without; the number plate is the ruler. Works in Chrome on Android (torch control).</div>
+<section id="t-check" class="view page" hidden>
+  <h2>Is my vehicle visible at night?</h2>
+  <div class="card small">Stand 5 to 10 m behind the vehicle with the number plate inside the box. The app takes one photo with the torch and one without; the plate is the ruler. Torch control works in Chrome on Android.</div>
+  <div class="vf">
     <video id="cam" playsinline muted></video>
-    <div class="row"><select id="vc"><option value="heavy">Truck / trailer</option><option value="tractor">Tractor / trolley</option><option value="three_wheeler">Auto</option><option value="car">Car</option><option value="two_wheeler">Two-wheeler</option></select>
-      <button id="camon">Open camera</button><button class="primary" id="snap" disabled>Check now</button></div>
-    <div class="row small"><span class="muted">No torch control?</span><label>Flash photo <input type="file" id="f1" accept="image/*" capture="environment"></label><label>No-flash <input type="file" id="f2" accept="image/*" capture="environment"></label><button id="up">Check photos</button></div>
-    <div id="res"></div>
-  </section>
+    <div class="guide"><i></i><i></i><i></i><i></i><span>number plate here</span></div>
+    <div class="vf-empty" id="vf-empty"><div style="font-size:40px">📷</div><div class="small muted">Camera is off</div></div>
+  </div>
+  <div class="row">
+    <select id="vc" aria-label="Vehicle type"><option value="heavy">Truck / trailer</option><option value="tractor">Tractor / trolley</option><option value="three_wheeler">Auto</option><option value="car">Car</option><option value="two_wheeler">Two-wheeler</option></select>
+    <button id="camon">Open camera</button><button class="primary" id="snap" disabled>🔦 Check now</button>
+  </div>
+  <details class="card small"><summary>No torch control? Use two photos</summary>
+    <div class="row" style="margin-top:8px"><label>Flash photo <input type="file" id="f1" accept="image/*" capture="environment"></label>
+      <label>No-flash photo <input type="file" id="f2" accept="image/*" capture="environment"></label><button id="up">Check photos</button></div></details>
+  <div id="res"></div>
+</section>
 
-  <section id="t-record" hidden>
-    <div class="card small">For buses, vans and milk trucks: keep the phone fixed (holder or dashboard). The app records motion and GPS and finds speed breakers, potholes and rough road. Upload when the trip ends.</div>
-    <div class="row"><button class="primary" id="rec">Start recording</button><button id="stop" disabled>Stop and upload</button></div>
-    <div id="recs" class="small muted"></div><div id="recres"></div>
-  </section>
-</main>
-<script type="module" src="drive.js"></script>
+<section id="t-record" class="view page" hidden>
+  <h2>Record the road</h2>
+  <div class="card small">For buses, vans and milk trucks: keep the phone fixed in a holder or on the dashboard. The app records motion and GPS and finds speed breakers, potholes and rough road. Upload when the trip ends.</div>
+  <div class="card rec">
+    <button id="rec" class="recbtn" aria-label="Start recording"><span></span></button>
+    <div class="recstats">
+      <div><b id="r-time">0:00</b><small>time</small></div><div><b id="r-n">0</b><small>samples</small></div>
+      <div><b id="r-bumps">0</b><small>jolts felt</small></div><div><b id="r-gps">–</b><small>GPS</small></div>
+    </div>
+  </div>
+  <canvas id="spark" aria-label="Live vibration"></canvas>
+  <button id="stop" class="primary big" disabled>Stop and upload</button>
+  <div id="recs" class="small muted"></div><div id="recres"></div>
+</section>
+
+<nav class="bottomnav">
+  <button data-t="drive" class="on"><span>🧭</span>Drive</button>
+  <button data-t="check"><span>🔦</span>Self-check</button>
+  <button data-t="record"><span>📳</span>Record road</button>
+</nav>
+<script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"
+        integrity="sha384-SYKAG6cglRMN0RVvhNeBY0r3FYKNOJtznwA0v7B5Vp9tr31xAHsZC0DqkQ/pZDmj" crossorigin="anonymous"></script>
+<script type="module" src="drive.js?v=4"></script>
 </body>
 </html>

@@ -1,13 +1,388 @@
-import { api, form, $, esc, KIND_ICON, ago, fetchFile } from "/shared/api.js";
+import { api, form, $, esc, KIND_ICON, ago, fetchFile, toast, fmtDist, gauge, animateGauges } from "/shared/api.js?v=4";
+import { ML, COLORS, BASEMAPS, ll, fc, stretchFC, hazardFC, toneOf, installImages, labelAnchor, setData, add3dBuildings,
+  LayersControl, ButtonControl, boundsOf } from "/shared/map.js?v=4";
 
-const S = { cfg: null, routes: [], route: null, hazards: [], stretches: [], tab: "queue", layers: {}, chat: [] };
-const map = L.map("map", { zoomControl: true }).setView([20.05, 85.5], 11);
-L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
-  maxZoom: 19, className: "dark-tiles", attribution: "&copy; OpenStreetMap contributors" }).addTo(map);
-const stretchLayer = L.layerGroup().addTo(map);
-const hazardLayer = L.layerGroup().addTo(map);
-const COLORS = { red: "#f0484a", amber: "#f5a524", green: "#3ccf6e" };
+const S = { cfg: null, routes: [], route: null, hazards: [], stretches: [], tab: "queue", chat: [], busy: false,
+  base: BASEMAPS[localStorage.np_base] ? localStorage.np_base : "night", heat: false, pins: true, km: true, threeD: false,
+  selH: null, selS: null, filter: "all", drawn: false, drawDone: false, fitDone: !!location.hash, profHover: null };
+const STATUS_TEXT = { open: "Open", confirmed: "Confirmed", assigned: "Assigned", fix_reported: "Fix reported", closed: "Verified fixed", reopened: "Reopened", rejected: "Rejected" };
+const SHORT = { dark_vehicle: "Dark trucks", hump: "Humps", pothole: "Potholes", surface: "Rough road", tape_fail: "Bad tape",
+  obstruction: "Obstructions", missing_sign: "Signs", damaged_road: "Broken road", other: "Other" };
+const ROUND = { "line-cap": "round", "line-join": "round" };
+const zw = (a, b, c) => ["interpolate", ["exponential", 1.5], ["zoom"], 9, a, 13, b, 17, c];
+const pt = (c, props = {}) => ({ type: "Feature", properties: props, geometry: { type: "Point", coordinates: c } });
 
+// ================================================================= map
+const M = !!ML;
+const map = M ? new ML.Map({ container: "map", style: BASEMAPS[S.base].style, center: [85.55, 20.1], zoom: 10.3, hash: true,
+  attributionControl: false, maxPitch: 75, fadeDuration: 120 }) : null;
+
+if (M) {
+  map.addControl(new ML.AttributionControl({ compact: true }), "bottom-right");
+  map.addControl(new ML.NavigationControl({ visualizePitch: true }), "top-right");
+  map.addControl(new ML.GeolocateControl({ positionOptions: { enableHighAccuracy: true }, trackUserLocation: true }), "top-right");
+  map.addControl(new ML.FullscreenControl({ container: $("#mapwrap") }), "top-right");
+  map.addControl(new ButtonControl([{ title: "Tilt to 3D (or right-drag to rotate)", html: "3D", onClick: toggle3d }]), "top-right");
+  map.addControl(new ML.ScaleControl({ unit: "metric" }), "bottom-right");
+  map.addControl(new LayersControl({ base: S.base, onBase: setBase, toggles: [
+    { id: "pins", label: "Hazard pins", on: true, onChange: (v) => { S.pins = v; vis(); } },
+    { id: "heat", label: "Hazard heatmap", on: false, onChange: (v) => { S.heat = v; vis(); } },
+    { id: "km", label: "Kilometre markers", on: true, onChange: (v) => { S.km = v; vis(); } },
+    { id: "profile", label: "Speed profile", on: true, onChange: (v) => { $("#profile").hidden = !v; $("#mapwrap").classList.toggle("with-profile", v); if (v) drawProfile(); } },
+  ] }), "bottom-left");
+  installImages(map);
+  map.on("style.load", () => { addOverlays(); if (S.threeD) add3dBuildings(map, BASEMAPS[S.base].dark); });
+  if (innerWidth < 860) map.on("load", () => document.querySelector(".maplibregl-ctrl-attrib")?.classList.remove("maplibregl-compact-show"));
+  bindMapEvents();
+  requestAnimationFrame(breathe);
+  setTimeout(() => ($("#hint").style.opacity = 0), 7000);
+} else {
+  $("#map").innerHTML = '<div class="card" style="margin:90px auto;max-width:360px">The map library could not load (no internet?). The queue and tools on the right still work.</div>';
+}
+
+function setBase(name) {
+  S.base = name; localStorage.np_base = name;
+  map.setStyle(BASEMAPS[name].style, { diff: false });
+}
+
+function toggle3d(btn) {
+  S.threeD = !S.threeD; btn.classList.toggle("on", S.threeD);
+  if (S.threeD) add3dBuildings(map, BASEMAPS[S.base].dark); else if (map.getLayer("np-bld")) map.removeLayer("np-bld");
+  map.easeTo({ pitch: S.threeD ? 62 : 0, bearing: S.threeD ? -20 : 0, duration: 1400 });
+}
+
+const routesFC = () => fc(S.routes.map((r) => ({ type: "Feature", properties: { id: r.id, name: r.name }, geometry: { type: "LineString", coordinates: r.line.map(ll) } })));
+const kmFC = () => fc(S.stretches.filter((s) => s.start_m % 1000 === 0 && s.start_m > 0)
+  .map((s) => pt(ll(s.line[0]), { label: `${s.start_m / 1000} km`, major: s.start_m % 5000 === 0 })));
+
+function addOverlays() {
+  if (map.getSource("stretches")) return;
+  const before = labelAnchor(map), dark = BASEMAPS[S.base].dark;
+  map.addSource("routes", { type: "geojson", data: routesFC() });
+  map.addSource("stretches", { type: "geojson", data: stretchFC(S.stretches), promoteId: "id" });
+  map.addSource("hazards", { type: "geojson", data: hazardFC(S.hazards), cluster: true, clusterMaxZoom: 12, clusterRadius: 46,
+    clusterProperties: { urgent: ["+", ["case", ["get", "urgent"], 1, 0]] } });
+  map.addSource("heat", { type: "geojson", data: hazardFC(S.hazards.filter((h) => h.status !== "closed")) });
+  map.addSource("km", { type: "geojson", data: kmFC() });
+  map.addSource("cursor", { type: "geojson", data: fc([]) });
+
+  map.addLayer({ id: "route-other", type: "line", source: "routes", layout: ROUND, filter: ["!=", ["get", "id"], S.route || ""],
+    paint: { "line-color": dark ? "#6b7d94" : "#7a8796", "line-width": zw(1.5, 3, 7), "line-dasharray": [2, 1.6], "line-opacity": 0.85 } }, before);
+  map.addLayer({ id: "st-casing", type: "line", source: "stretches", layout: ROUND,
+    paint: { "line-color": "#000", "line-opacity": dark ? 0.75 : 0.35, "line-width": zw(6, 10, 24) } }, before);
+  map.addLayer({ id: "st-glow", type: "line", source: "stretches", layout: ROUND, filter: ["==", ["get", "status"], "red"],
+    paint: { "line-color": COLORS.red, "line-blur": 7, "line-opacity": 0.4, "line-width": zw(12, 20, 40) } }, before);
+  const hov = (a, b) => ["case", ["boolean", ["feature-state", "hover"], false], b, a];
+  map.addLayer({ id: "st-line", type: "line", source: "stretches", layout: ROUND,
+    paint: { "line-color": ["match", ["get", "status"], "red", COLORS.red, "amber", COLORS.amber, COLORS.green],
+      "line-width": zw(hov(3.5, 6), hov(6, 10), hov(15, 22)) } }, before);
+  map.addLayer({ id: "st-sel", type: "line", source: "stretches", layout: ROUND, filter: ["==", ["get", "id"], S.selS || ""],
+    paint: { "line-color": "#fff", "line-width": 3, "line-gap-width": zw(5, 9, 20) } }, before);
+  map.addLayer({ id: "km-dot", type: "circle", source: "km", minzoom: 11.5,
+    paint: { "circle-radius": 3, "circle-color": "#fff", "circle-stroke-color": "#000", "circle-stroke-width": 1.5 } });
+  for (const [id, major, minzoom] of [["km-major", true, 9.5], ["km-minor", false, 12.5]])
+    map.addLayer({ id, type: "symbol", source: "km", minzoom, filter: ["==", ["get", "major"], major],
+      layout: { "text-field": ["get", "label"], "text-font": ["Noto Sans Bold"], "text-size": major ? 11 : 10, "text-anchor": "left", "text-offset": [0.7, 0] },
+      paint: { "text-color": "#fff", "text-halo-color": "#000", "text-halo-width": 1.6 } });
+  map.addLayer({ id: "heat", type: "heatmap", source: "heat", maxzoom: 17,
+    paint: { "heatmap-weight": ["interpolate", ["linear"], ["get", "prio"], 0, 0.25, 80, 1],
+      "heatmap-intensity": ["interpolate", ["linear"], ["zoom"], 8, 1, 15, 2.5],
+      "heatmap-radius": ["interpolate", ["linear"], ["zoom"], 8, 16, 15, 46],
+      "heatmap-color": ["interpolate", ["linear"], ["heatmap-density"], 0, "rgba(0,0,0,0)", 0.2, "rgba(74,168,255,.45)", 0.45, "#f5a524", 0.75, "#f0484a", 1, "#fff2c4"],
+      "heatmap-opacity": 0.85 } });
+  map.addLayer({ id: "hz-cluster", type: "circle", source: "hazards", filter: ["has", "point_count"],
+    paint: { "circle-color": ["case", [">", ["get", "urgent"], 0], COLORS.red, "#2b3a4d"],
+      "circle-radius": ["step", ["get", "point_count"], 15, 8, 19, 20, 25], "circle-stroke-width": 3,
+      "circle-stroke-color": "rgba(255,255,255,.85)", "circle-opacity": 0.95 } });
+  map.addLayer({ id: "hz-cluster-n", type: "symbol", source: "hazards", filter: ["has", "point_count"],
+    layout: { "text-field": ["get", "point_count_abbreviated"], "text-font": ["Noto Sans Bold"], "text-size": 13, "text-allow-overlap": true },
+    paint: { "text-color": "#fff" } });
+  map.addLayer({ id: "hz-pulse", type: "symbol", source: "hazards", filter: ["all", ["!", ["has", "point_count"]], ["get", "urgent"]],
+    layout: { "icon-image": "pulse", "icon-allow-overlap": true, "icon-ignore-placement": true } });
+  map.addLayer({ id: "hz-sel", type: "circle", source: "hazards", filter: ["==", ["get", "id"], S.selH ?? -1],
+    paint: { "circle-radius": 16, "circle-color": "rgba(74,168,255,.25)", "circle-stroke-color": COLORS.blue, "circle-stroke-width": 3 } });
+  map.addLayer({ id: "hz-pin", type: "symbol", source: "hazards", filter: ["!", ["has", "point_count"]],
+    layout: { "icon-image": ["concat", "pin-", ["get", "kind"], "-", ["get", "tone"]], "icon-anchor": "bottom",
+      "icon-allow-overlap": true, "icon-size": ["interpolate", ["linear"], ["zoom"], 10, 0.72, 15, 1], "symbol-sort-key": ["get", "prio"] },
+    paint: { "icon-opacity": ["case", ["get", "closed"], 0.55, 1] } });
+  map.addLayer({ id: "cursor", type: "circle", source: "cursor",
+    paint: { "circle-radius": 10, "circle-color": "rgba(74,168,255,.3)", "circle-stroke-color": "#fff", "circle-stroke-width": 3 } });
+  vis();
+  if (S.drawDone) return;
+  S.drawn = false; drawIn();
+}
+
+function vis() {
+  if (!M || !map.getLayer("hz-pin")) return;
+  const v = (on) => (on ? "visible" : "none");
+  for (const id of ["hz-cluster", "hz-cluster-n", "hz-pulse", "hz-pin", "hz-sel"]) map.setLayoutProperty(id, "visibility", v(S.pins));
+  map.setLayoutProperty("heat", "visibility", v(S.heat));
+  for (const id of ["km-dot", "km-major", "km-minor"]) map.setLayoutProperty(id, "visibility", v(S.km));
+}
+
+function updateSources() {
+  if (!M || !map.getSource("stretches")) return;
+  setData(map, "stretches", stretchFC(S.stretches));
+  setData(map, "hazards", hazardFC(S.hazards));
+  setData(map, "heat", hazardFC(S.hazards.filter((h) => h.status !== "closed")));
+  setData(map, "km", kmFC());
+  map.setFilter("route-other", ["!=", ["get", "id"], S.route || ""]);
+  drawIn();
+}
+
+// The road paints itself from one end to the other the first time it loads.
+function drawIn() {
+  if (S.drawn || !map.getLayer("st-line") || !S.stretches.length) return;
+  S.drawn = true;
+  const n = S.stretches.length, t0 = performance.now(), dur = 1500;
+  const step = (now) => {
+    if (!map.getLayer("st-line")) return;
+    const k = Math.min(1, (now - t0) / dur), m = n * (1 - Math.pow(1 - k, 3));
+    const op = (on) => (k < 1 ? ["case", ["<", ["get", "idx"], m], on, 0] : on);
+    map.setPaintProperty("st-line", "line-opacity", op(1));
+    map.setPaintProperty("st-casing", "line-opacity", op(BASEMAPS[S.base].dark ? 0.75 : 0.35));
+    map.setPaintProperty("st-glow", "line-opacity", op(0.4));
+    if (k < 1) requestAnimationFrame(step); else S.drawDone = true;
+  };
+  requestAnimationFrame(step);
+}
+
+// Red stretches breathe so the eye finds them.
+let lastBreath = 0;
+function breathe(now) {
+  if (S.drawDone && now - lastBreath > 40 && map.getLayer("st-glow")) {
+    lastBreath = now;
+    map.setPaintProperty("st-glow", "line-opacity", 0.12 + 0.36 * (0.5 + 0.5 * Math.sin(now / 430)));
+  }
+  requestAnimationFrame(breathe);
+}
+
+const padding = () => ({ top: 80, left: 50, right: 60, bottom: $("#profile").hidden ? 50 : 150 });
+function cursorAt(c) { if (M) setData(map, "cursor", c ? fc([pt(c)]) : fc([])); }
+function selFilters() {
+  if (!M || !map.getLayer("hz-sel")) return;
+  map.setFilter("hz-sel", ["==", ["get", "id"], S.selH ?? -1]);
+  map.setFilter("st-sel", ["==", ["get", "id"], S.selS || ""]);
+}
+
+const stretchTip = (s) => `<div class="pop-t">${s.id} · km ${(s.start_m / 1000).toFixed(1)}</div>
+  <div>safe <b style="color:${COLORS[s.status]}">${s.safe_kmh != null ? Math.round(s.safe_kmh) : s.advisory_kmh ?? "-"}</b> / posted ${s.posted_kmh ?? "-"} km/h</div>
+  ${s.binding?.text ? `<div class="pop-s">${esc(s.binding.text)}</div>` : ""}`;
+
+function bindMapEvents() {
+  const pop = new ML.Popup({ closeButton: false, closeOnClick: false, className: "np-pop", offset: 14, maxWidth: "300px" });
+  let hoverId = null;
+  const unhover = () => { if (hoverId != null && map.getSource("stretches")) map.setFeatureState({ source: "stretches", id: hoverId }, { hover: false }); hoverId = null; };
+  map.on("mousemove", "st-line", (e) => {
+    if (map.queryRenderedFeatures(e.point, { layers: ["hz-pin", "hz-cluster"] }).length) return;
+    const f = e.features[0], s = S.stretches.find((x) => x.id === f.properties.id); if (!s) return;
+    if (hoverId !== f.id) { unhover(); hoverId = f.id; map.setFeatureState({ source: "stretches", id: hoverId }, { hover: true }); }
+    pop.setLngLat(e.lngLat).setHTML(stretchTip(s)).addTo(map);
+    map.getCanvas().style.cursor = "pointer";
+    S.profHover = s; drawProfile();
+  });
+  map.on("mouseleave", "st-line", () => { unhover(); pop.remove(); map.getCanvas().style.cursor = ""; S.profHover = null; drawProfile(); });
+  map.on("click", "st-line", (e) => {
+    if (map.queryRenderedFeatures(e.point, { layers: ["hz-pin", "hz-cluster"] }).length) return;
+    const s = S.stretches.find((x) => x.id === e.features[0].properties.id); if (s) showStretch(s);
+  });
+  map.on("mouseenter", "hz-pin", (e) => {
+    const p = e.features[0].properties;
+    map.getCanvas().style.cursor = "pointer";
+    pop.setLngLat(e.features[0].geometry.coordinates).setOffset([0, -36])
+      .setHTML(`<div class="pop-t">${KIND_ICON[p.kind] || ""} H${p.id} ${esc(p.title)}</div><div class="pop-s">${STATUS_TEXT[p.status] || p.status} · priority ${Math.round(p.prio)}${p.urgent ? " · <b style='color:var(--fail)'>urgent</b>" : ""}</div>`).addTo(map);
+  });
+  map.on("mouseleave", "hz-pin", () => { pop.remove(); pop.setOffset(14); map.getCanvas().style.cursor = ""; });
+  map.on("click", "hz-pin", (e) => showHazard(e.features[0].properties.id));
+  map.on("mouseenter", "hz-cluster", () => (map.getCanvas().style.cursor = "zoom-in"));
+  map.on("mouseleave", "hz-cluster", () => (map.getCanvas().style.cursor = ""));
+  map.on("click", "hz-cluster", async (e) => {
+    const f = e.features[0];
+    const z = await map.getSource("hazards").getClusterExpansionZoom(f.properties.cluster_id);
+    map.easeTo({ center: f.geometry.coordinates, zoom: z + 0.4, duration: 700 });
+  });
+  map.on("contextmenu", (e) => whatsHere(e.lngLat));
+}
+
+// Right-click anywhere: coordinates, the safe speed there tonight, and Google Maps / Street View links.
+let whPop = null;
+async function whatsHere(at) {
+  const la = at.lat.toFixed(5), lo = at.lng.toFixed(5);
+  whPop?.remove();
+  whPop = new ML.Popup({ maxWidth: "320px", offset: 6 }).setLngLat(at).setHTML(`<div class="wh">
+    <div class="co">${la}, ${lo} <button type="button" class="wh-copy">Copy</button></div>
+    <div class="wh-adv muted"><span class="spinner"></span> safe speed here...</div>
+    <div class="links-row"><a target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query=${la},${lo}">Google Maps ↗</a>
+      <a target="_blank" rel="noopener" href="https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${la},${lo}">Street View ↗</a></div></div>`).addTo(map);
+  const el = whPop.getElement();
+  el.querySelector(".wh-copy").onclick = () => { navigator.clipboard?.writeText(`${la}, ${lo}`); toast("Coordinates copied", "ok"); };
+  const out = el.querySelector(".wh-adv");
+  try {
+    const a = await api("/api/advice?" + new URLSearchParams({ lat: at.lat, lon: at.lng, vehicle: $("#vehicle").value, night: $("#night").checked }));
+    if (!a.on_route) { out.textContent = a.message || "Not on a monitored road."; return; }
+    const s = a.stretch, safe = a.advisory_kmh ?? a.posted_kmh;
+    out.classList.remove("muted");
+    out.innerHTML = `<div><b>${esc(a.route.name)}</b>, km ${(a.chainage_m / 1000).toFixed(2)}</div>
+      <div style="margin-top:3px">Safe now <b style="color:${COLORS[s.status]}">${safe != null ? Math.round(safe) : "-"} km/h</b> · posted ${a.posted_kmh ?? "-"} · legal ${a.legal_kmh}</div>
+      ${s.binding ? `<div class="pop-s">${esc(s.binding.text)}</div>` : ""}
+      ${a.alerts?.[0] ? `<div class="pop-s">Ahead: ${esc(a.alerts[0].title)} in ${fmtDist(a.alerts[0].distance_m)}</div>` : ""}
+      <div style="margin-top:4px"><a href="#" class="wh-open">Open stretch ${s.id}</a></div>`;
+    out.querySelector(".wh-open").onclick = (e) => { e.preventDefault(); const x = S.stretches.find((y) => y.id === s.id); if (x) showStretch(x); };
+  } catch (e) { out.textContent = e.message; }
+}
+
+// ================================================================= speed profile
+const prof = {};
+function drawProfile() {
+  const cv = $("#p-cv"); if (!cv || $("#profile").hidden) return;
+  const W = cv.clientWidth, H = cv.clientHeight, dpr = Math.min(2, devicePixelRatio || 1);
+  if (!W) return;
+  if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
+  const g = cv.getContext("2d"); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
+  const ss = S.stretches; if (!ss.length) return;
+  const L = ss.at(-1).end_m, pl = 30, pr = 10, pt0 = 10, pb = 16;
+  const vmax = Math.ceil(Math.max(60, ...ss.map((s) => Math.max(s.posted_kmh || 0, s.v85_kmh || 0, s.legal_kmh || 0))) / 20) * 20 + 5;
+  const X = (m) => pl + (m / L) * (W - pl - pr), Y = (v) => pt0 + (1 - v / vmax) * (H - pt0 - pb);
+  Object.assign(prof, { X, L, pl, pr, W });
+  g.font = "10px system-ui, sans-serif"; g.lineWidth = 1;
+  for (let v = 20; v < vmax; v += 20) {
+    g.strokeStyle = "#ffffff10"; g.beginPath(); g.moveTo(pl, Math.round(Y(v)) + 0.5); g.lineTo(W - pr, Math.round(Y(v)) + 0.5); g.stroke();
+    g.fillStyle = "#8b98a8"; g.fillText(v, 6, Y(v) + 3);
+  }
+  const stepKm = L > 30000 ? 5 : L > 12000 ? 2 : 1;
+  g.fillStyle = "#8b98a8";
+  for (let km = 0; km * 1000 <= L; km += stepKm) g.fillText(km + " km", Math.min(Math.max(pl, X(km * 1000) - 10), W - pr - 30), H - 3);
+  for (const s of ss) {
+    const v = s.safe_kmh ?? s.advisory_kmh ?? s.posted_kmh ?? 0, x0 = X(s.start_m), w = Math.max(1, X(s.end_m) - x0 + 0.5);
+    const hi = S.profHover?.id === s.id || S.selS === s.id;
+    g.fillStyle = COLORS[s.status] + (hi ? "cc" : "3a"); g.fillRect(x0, Y(v), w, Y(0) - Y(v));
+    g.fillStyle = COLORS[s.status]; g.fillRect(x0, Y(v) - 1, w, 2);
+  }
+  g.setLineDash([4, 3]); g.strokeStyle = "#e6edf3b0"; g.beginPath();
+  ss.forEach((s, i) => { const y = Y(s.posted_kmh || 0); if (i) g.lineTo(X(s.start_m), y); else g.moveTo(X(s.start_m), y); g.lineTo(X(s.end_m), y); });
+  g.stroke(); g.setLineDash([]);
+  g.strokeStyle = COLORS.blue; g.lineWidth = 1.6; g.beginPath(); let on = false;
+  for (const s of ss) {
+    if (s.v85_kmh == null) { on = false; continue; }
+    const x = X((s.start_m + s.end_m) / 2), y = Y(s.v85_kmh);
+    if (on) g.lineTo(x, y); else g.moveTo(x, y); on = true;
+  }
+  g.stroke();
+  for (const h of S.hazards) {
+    if (h.route_id !== S.route || h.chainage_m == null || ["closed", "rejected"].includes(h.status)) continue;
+    g.fillStyle = COLORS[toneOf(h)]; g.beginPath(); g.arc(X(h.chainage_m), pt0 - 3, 2.6, 0, 7); g.fill();
+  }
+  const c = S.profHover;
+  if (c) { const x = Math.round(X((c.start_m + c.end_m) / 2)) + 0.5; g.strokeStyle = "#fff"; g.lineWidth = 1; g.beginPath(); g.moveTo(x, pt0 - 6); g.lineTo(x, H - pb); g.stroke(); }
+  $("#p-sub").textContent = `${S.routes.find((r) => r.id === S.route)?.name || ""} · ${$("#vehicle").selectedOptions[0].text.replace(/^\S+\s/, "").toLowerCase()}, ${$("#night").checked ? "night" : "day"}${$("#wet").checked ? ", rain" : ""}`;
+}
+
+function setupProfile() {
+  const body = $(".pbody"), tip = $("#p-tip");
+  const at = (e) => {
+    if (!prof.X) return null;
+    const x = e.clientX - body.getBoundingClientRect().left, m = ((x - prof.pl) / (prof.W - prof.pl - prof.pr)) * prof.L;
+    return { x, s: S.stretches.find((s) => s.start_m <= m && m < s.end_m) };
+  };
+  body.addEventListener("mousemove", (e) => {
+    const r = at(e); if (!r?.s) { tip.hidden = true; return; }
+    const s = r.s;
+    S.profHover = s; drawProfile();
+    tip.hidden = false; tip.style.left = Math.min(Math.max(r.x, 110), prof.W - 110) + "px";
+    tip.innerHTML = `km ${(s.start_m / 1000).toFixed(1)} · safe <b style="color:${COLORS[s.status]}">${s.safe_kmh != null ? Math.round(s.safe_kmh) : s.advisory_kmh}</b> / posted ${s.posted_kmh}${s.v85_kmh != null ? ` · drivers do ${Math.round(s.v85_kmh)}` : ""}`;
+    cursorAt(ll(s.line[Math.floor(s.line.length / 2)]));
+  });
+  body.addEventListener("mouseleave", () => { tip.hidden = true; S.profHover = null; drawProfile(); cursorAt(null); });
+  body.addEventListener("click", (e) => { const r = at(e); if (r?.s) showStretch(r.s); });
+  new ResizeObserver(() => drawProfile()).observe(body);
+}
+
+// ================================================================= search
+let placeMarker = null;
+function setupSearch() {
+  const inp = $("#q-search"), box = $("#q-results");
+  let items = [], sel = 0, timer = null, seq = 0;
+  const paintSel = () => box.querySelectorAll(".res").forEach((el) => el.classList.toggle("sel", +el.dataset.i === sel));
+  const show = (groups) => {
+    groups = groups.filter((g) => g.items.length);
+    items = groups.flatMap((g) => g.items);
+    box.hidden = false;
+    if (!items.length) { box.innerHTML = `<div class="empty">No match yet. Try “H12”, “km 14”, “pothole”, “urgent” or a town.</div>`; return; }
+    let i = 0;
+    box.innerHTML = groups.map((g) => `<div class="grp">${g.name}</div>` + g.items.map((it) => `<div class="res" data-i="${i++}">
+      <div class="i">${it.icon}</div><div><div>${esc(it.title)}</div><div class="s">${esc(it.sub || "")}</div></div><div class="s">${esc(it.meta || "")}</div></div>`).join("")).join("");
+    box.querySelectorAll(".res").forEach((el) => {
+      el.onmousedown = (e) => { e.preventDefault(); pick(items[+el.dataset.i]); };
+      el.onmouseenter = () => { sel = +el.dataset.i; paintSel(); };
+    });
+    paintSel();
+  };
+  const pick = (it) => { if (!it) return; box.hidden = true; inp.value = it.title; $("#q-clear").hidden = false; inp.blur(); it.go(); };
+  const local = (q) => {
+    const ql = q.toLowerCase(), hs = [], ss = [];
+    const mH = /^h\s*(\d+)$/i.exec(q) || /^(\d+)$/.exec(q);
+    if (mH) { const h = S.hazards.find((x) => x.id === +mH[1]); if (h) hs.push(h); }
+    const mK = /^(?:km\s*)?(\d+(?:\.\d+)?)\s*(?:km)?$/i.exec(q);
+    if (mK) { const m = +mK[1] * 1000, s = S.stretches.find((x) => x.start_m <= m && m < x.end_m); if (s) ss.push(s); }
+    for (const h of S.hazards) {
+      if (hs.length >= 6) break;
+      const hay = `${h.title} ${S.cfg.kinds[h.kind] || ""} ${SHORT[h.kind] || ""} ${h.status} ${h.owner?.urgent ? "urgent" : ""}`.toLowerCase();
+      if (h.status !== "rejected" && !hs.includes(h) && ql.length > 1 && hay.includes(ql)) hs.push(h);
+    }
+    for (const s of S.stretches) if (ss.length < 3 && ql.length > 2 && s.id.includes(ql) && !ss.includes(s)) ss.push(s);
+    return [
+      { name: "Hazards", items: hs.map((h) => ({ icon: KIND_ICON[h.kind] || "•", title: `H${h.id} ${h.title}`,
+        sub: `${STATUS_TEXT[h.status] || h.status} · priority ${Math.round(h.priority)}${h.chainage_m != null ? ` · km ${(h.chainage_m / 1000).toFixed(1)}` : ""}`,
+        meta: h.owner?.urgent && h.status !== "closed" ? "urgent" : "", go: () => showHazard(h.id) })) },
+      { name: "Road", items: ss.map((s) => ({ icon: "📈", title: `${s.id} · km ${(s.start_m / 1000).toFixed(1)}`,
+        sub: `safe ${s.safe_kmh != null ? Math.round(s.safe_kmh) : s.advisory_kmh} / posted ${s.posted_kmh} km/h`, meta: s.status, go: () => showStretch(s) })) },
+    ];
+  };
+  inp.addEventListener("input", () => {
+    const q = inp.value.trim(); $("#q-clear").hidden = !q; $("#q-kbd").hidden = !!q; sel = 0;
+    clearTimeout(timer);
+    if (!q) { box.hidden = true; return; }
+    const groups = local(q); show(groups);
+    if (q.length < 3 || /^(h\s*)?\d+$/i.test(q) || /^km/i.test(q) || !M) return;
+    timer = setTimeout(async () => {
+      const my = ++seq, c = map.getCenter();
+      try {
+        const r = await (await fetch(`https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&limit=5&lang=en&bbox=68.1,6.5,97.4,35.7&lat=${c.lat.toFixed(2)}&lon=${c.lng.toFixed(2)}`)).json();
+        if (my !== seq || inp.value.trim() !== q) return;
+        show([...groups, { name: "Places", items: r.features.map((f) => {
+          const p = f.properties;
+          return { icon: "📍", title: p.name || q, sub: [p.city, p.county, p.state, p.country].filter((x, i, a) => x && x !== p.name && a.indexOf(x) === i).slice(0, 3).join(", "),
+            meta: (p.osm_value || "").replace(/_/g, " "), go: () => goPlace(f) };
+        }) }]);
+      } catch { /* offline: local results stay */ }
+    }, 260);
+  });
+  inp.addEventListener("keydown", (e) => {
+    if (e.key === "ArrowDown") { sel = Math.min(items.length - 1, sel + 1); paintSel(); e.preventDefault(); }
+    else if (e.key === "ArrowUp") { sel = Math.max(0, sel - 1); paintSel(); e.preventDefault(); }
+    else if (e.key === "Enter") pick(items[sel]);
+    else if (e.key === "Escape") { box.hidden = true; inp.blur(); }
+  });
+  inp.addEventListener("focus", () => { if (inp.value.trim()) inp.dispatchEvent(new Event("input")); });
+  inp.addEventListener("blur", () => setTimeout(() => (box.hidden = true), 120));
+  $("#q-clear").onclick = () => { inp.value = ""; inp.dispatchEvent(new Event("input")); placeMarker?.remove(); inp.focus(); };
+  document.addEventListener("keydown", (e) => {
+    const typing = /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName);
+    if (e.key === "/" && !typing) { e.preventDefault(); inp.focus(); }
+    if (e.key === "Escape" && !typing && $("#back")) $("#back").click();
+  });
+}
+
+function goPlace(f) {
+  const [lon, lat] = f.geometry.coordinates, ext = f.properties.extent;
+  placeMarker?.remove();
+  placeMarker = new ML.Marker({ color: COLORS.blue }).setLngLat([lon, lat])
+    .setPopup(new ML.Popup({ offset: 30 }).setHTML(`<b>${esc(f.properties.name || "")}</b><div class="pop-s">Right-click near the road for the safe speed.</div>`)).addTo(map);
+  if (ext) map.fitBounds([[ext[0], ext[3]], [ext[2], ext[1]]], { padding: padding(), maxZoom: 15, duration: 1400 });
+  else map.flyTo({ center: [lon, lat], zoom: 14, speed: 1.4, essential: true });
+}
+
+// ================================================================= data
 async function init() {
   S.cfg = await api("/api/config");
   $("#brand").textContent = S.cfg.brand;
@@ -16,39 +391,35 @@ async function init() {
   S.routes = await api("/api/routes");
   $("#route").innerHTML = S.routes.map((r) => `<option value="${r.id}">${esc(r.name)}</option>`).join("");
   S.route = S.routes[0]?.id;
-  for (const id of ["route", "vehicle", "night", "wet"]) $("#" + id).addEventListener("change", () => {
-    S.route = $("#route").value; refresh(true);
-  });
-  document.querySelectorAll("#tabs button").forEach((b) => b.addEventListener("click", () => {
-    document.querySelectorAll("#tabs button").forEach((x) => x.classList.toggle("on", x === b));
-    S.tab = b.dataset.tab; render();
-  }));
-  await refresh(true);
+  $("#route").addEventListener("change", () => { S.route = $("#route").value; S.fitDone = false; S.selS = null; refresh(); });
+  for (const id of ["vehicle", "night", "wet"]) $("#" + id).addEventListener("change", () => refresh());
+  document.querySelectorAll("#tabs button").forEach((b) => b.addEventListener("click", () => setTab(b.dataset.tab)));
+  if (M) { setupSearch(); setupProfile(); if (map.getSource("routes")) setData(map, "routes", routesFC()); }
+  await refresh();
 }
 
-async function refresh(fit = false) {
+async function refresh() {
   const q = new URLSearchParams({ route: S.route, vehicle: $("#vehicle").value, night: $("#night").checked, wet: $("#wet").checked });
   [S.stretches, S.hazards] = await Promise.all([api("/api/stretches?" + q), api("/api/hazards")]);
-  drawMap(fit);
+  if (M) {
+    if (map.getSource("routes")) setData(map, "routes", routesFC());
+    updateSources();
+    if (!S.fitDone && S.stretches.length) {
+      S.fitDone = true;
+      map.fitBounds(boundsOf(S.stretches.flatMap((s) => s.line.map(ll))), { padding: padding(), duration: 1200 });
+    }
+  }
+  const active = S.hazards.filter((h) => !["closed", "rejected"].includes(h.status));
+  $("#b-queue").textContent = active.filter((h) => h.owner?.urgent).length || "";
+  $("#b-stretch").textContent = S.stretches.filter((s) => s.status === "red").length || "";
+  drawProfile();
   render();
 }
 
-function drawMap(fit) {
-  stretchLayer.clearLayers(); hazardLayer.clearLayers();
-  const all = [];
-  for (const s of S.stretches) {
-    const pl = L.polyline(s.line, { color: COLORS[s.status], weight: 6, opacity: 0.9, className: "st-line st-" + s.status }).addTo(stretchLayer);
-    pl.bindTooltip(`${s.id}: safe ${s.safe_kmh ?? "-"} / posted ${s.posted_kmh} km/h`);
-    pl.on("click", () => showStretch(s));
-    all.push(...s.line);
-  }
-  for (const h of S.hazards) {
-    if (h.status === "rejected") continue;
-    const hot = h.owner?.urgent && !["closed", "rejected"].includes(h.status);
-    const icon = L.divIcon({ className: "hz-icon" + (hot ? " hot" : "") + (h.status === "closed" ? " done" : ""), html: `<span style="opacity:${h.status === "closed" ? 0.35 : 1}">${KIND_ICON[h.kind] || "•"}</span>`, iconSize: [20, 20] });
-    L.marker([h.lat, h.lon], { icon }).addTo(hazardLayer).bindTooltip(`H${h.id} ${h.title} (${h.status})`).on("click", () => showHazard(h.id));
-  }
-  if (fit && all.length) map.fitBounds(all, { padding: [20, 20] });
+function setTab(t, draw = true) {
+  S.tab = t;
+  document.querySelectorAll("#tabs button").forEach((x) => x.classList.toggle("on", x.dataset.tab === t));
+  if (draw) render();
 }
 
 function render() {
@@ -60,75 +431,93 @@ function render() {
   if (S.tab === "proof") return renderProof(p);
 }
 
-// ---------------------------------------------------------------- queue
+// ================================================================= queue
 function renderQueue(p) {
   const active = S.hazards.filter((h) => !["closed", "rejected"].includes(h.status));
-  const kinds = {};
-  active.forEach((h) => (kinds[h.kind] = (kinds[h.kind] || 0) + 1));
+  const urgent = active.filter((h) => h.owner?.urgent);
+  const kinds = {}; active.forEach((h) => (kinds[h.kind] = (kinds[h.kind] || 0) + 1));
+  let list = S.filter === "all" ? active : S.filter === "urgent" ? urgent : active.filter((h) => h.kind === S.filter);
+  list = [...list].sort((a, b) => ((b.owner?.urgent ? 1 : 0) - (a.owner?.urgent ? 1 : 0)) || b.priority - a.priority).slice(0, 80);
+  const maxP = Math.max(1, ...active.map((h) => h.priority || 0));
+  const chip = (f, label, n) => `<button class="chip ${S.filter === f ? "on" : ""}" data-f="${f}">${label}<b>${n}</b></button>`;
   p.innerHTML = `
-    <div class="grid2">
-      <div class="card"><div class="stat">${active.filter((h) => h.kind === "dark_vehicle").length}</div><div class="muted small">dark stopped trucks open</div></div>
-      <div class="card"><div class="stat">${S.stretches.filter((s) => s.status === "red").length}<span class="muted small"> / ${S.stretches.length}</span></div><div class="muted small">stretches with safe speed &gt;10 below posted</div></div>
+    <div class="kpis">
+      <div class="card kpi ${urgent.length ? "hot" : ""}"><div class="stat">${urgent.length}</div><div class="muted small">urgent now</div></div>
+      <div class="card kpi"><div class="stat">${active.filter((h) => h.kind === "dark_vehicle").length}</div><div class="muted small">dark trucks open</div></div>
+      <div class="card kpi"><div class="stat">${S.stretches.filter((s) => s.status === "red").length}<span class="muted small"> / ${S.stretches.length}</span></div><div class="muted small">red stretches</div></div>
     </div>
-    <div class="row small muted">Sorted by priority = severity × (speed/100)² × reports. Urgent patrol items first.</div>
-    <div id="list"></div>`;
-  const list = active.sort((a, b) => ((b.owner?.urgent ? 1 : 0) - (a.owner?.urgent ? 1 : 0)) || b.priority - a.priority).slice(0, 80);
-  $("#list", p).innerHTML = list.map((h) => `
-    <div class="item" data-id="${h.id}">
-      <div class="ic">${KIND_ICON[h.kind] || "•"}</div>
-      <div><div class="t">H${h.id} ${esc(h.title)}</div>
-        <div class="s"><span class="pill ${h.status}">${h.status}</span> ${h.reports} report(s) · ${ago(h.created_at)} ago · ${esc(h.owner?.primary || "")}</div></div>
-      <div class="prio">${Math.round(h.priority)}</div>
-    </div>`).join("") || `<div class="muted">Nothing open.</div>`;
-  p.querySelectorAll(".item").forEach((el) => el.addEventListener("click", () => showHazard(+el.dataset.id)));
+    <div class="chips">${chip("all", "All", active.length)}${chip("urgent", "🚨 Urgent", urgent.length)}${Object.entries(kinds).sort((a, b) => b[1] - a[1]).map(([k, n]) => chip(k, `${KIND_ICON[k] || "•"} ${SHORT[k] || k}`, n)).join("")}</div>
+    <div class="small muted">Priority = severity × (speed/100)² × reports; urgent patrol items first. Point at a row to find it on the map. <span class="kbd">/</span> searches.</div>
+    <div id="list">${list.map((h, i) => `
+      <div class="item ${h.owner?.urgent ? "urgent" : ""}" data-id="${h.id}" style="animation-delay:${Math.min(i, 12) * 28}ms">
+        <div class="ic ${toneOf(h)}">${KIND_ICON[h.kind] || "•"}</div>
+        <div><div class="t">H${h.id} ${esc(h.title)}</div>
+          <div class="s"><span class="pill ${h.status}">${STATUS_TEXT[h.status] || h.status}</span> ${h.reports} report${h.reports === 1 ? "" : "s"} · ${ago(h.created_at)} ago${h.chainage_m != null ? ` · km ${(h.chainage_m / 1000).toFixed(1)}` : ""}</div></div>
+        <div class="prio">${Math.round(h.priority)}<small>priority</small></div>
+        <div class="bar" style="width:${((h.priority / maxP) * 100).toFixed(0)}%"></div>
+      </div>`).join("") || `<div class="muted">Nothing open in this filter.</div>`}</div>`;
+  p.querySelectorAll(".chip").forEach((c) => (c.onclick = () => { S.filter = c.dataset.f; renderQueue(p); }));
+  p.querySelectorAll(".item").forEach((el) => {
+    const h = S.hazards.find((x) => x.id === +el.dataset.id);
+    el.onclick = () => showHazard(h.id);
+    el.onmouseenter = () => cursorAt([h.lon, h.lat]);
+    el.onmouseleave = () => cursorAt(null);
+  });
 }
 
-// ---------------------------------------------------------------- hazard
+// ================================================================= hazard
 async function showHazard(id) {
-  const h = await api(`/api/hazards/${id}`);
-  map.setView([h.lat, h.lon], Math.max(map.getZoom(), 15));
-  const p = $("#pane");
+  let h;
+  try { h = await api(`/api/hazards/${id}`); } catch (e) { return toast(e.message, "err"); }
+  S.selH = id; S.selS = null; selFilters(); cursorAt(null); drawProfile();
+  if (M) map.flyTo({ center: [h.lon, h.lat], zoom: Math.max(map.getZoom(), 15.5), speed: 1.3, curve: 1.4, essential: true, padding: padding() });
+  setTab("queue", false);
+  const p = $("#pane"), tone = toneOf(h), la = h.lat.toFixed(5), lo = h.lon.toFixed(5);
+  const step = { assigned: 1, fix_reported: 2, closed: 3 }[h.status] ?? 0;
   const ev = h.evidence.map((e) => `
     <div class="card">
       <div class="row small"><b>${esc(e.source)}</b><span class="muted">${new Date(e.ts * 1000).toLocaleString()}</span>${e.demo ? '<span class="pill" style="color:var(--demo)">demo</span>' : ""}</div>
-      ${e.media ? `<img class="evidence" src="${e.media}" alt="evidence">` : ""}
+      ${e.media ? `<img class="evidence" src="${e.media}" alt="evidence" loading="lazy" style="margin-top:6px">` : ""}
       ${e.checks ? `<div>${e.checks.map((c) => `<div class="check"><span class="s ${c.status}">${c.status.toUpperCase()}</span><span>${esc(c.name)}: ${esc(c.detail)}</span></div>`).join("")}</div>` : ""}
       ${e.measurement ? `<details><summary class="small muted">measurement</summary><pre class="small">${esc(JSON.stringify(e.measurement, null, 1)).slice(0, 2500)}</pre></details>` : ""}
     </div>`).join("");
   p.innerHTML = `
-    <div class="row"><button class="ghost" id="back">← Queue</button><span class="pill ${h.status}">${h.status}</span>${h.owner?.urgent ? '<span class="pill FAIL">urgent</span>' : ""}</div>
-    <h3>${KIND_ICON[h.kind] || ""} H${h.id} ${esc(h.title)}</h3>
-    <div class="kv small">
-      <div>Where</div><div>${h.lat.toFixed(5)}, ${h.lon.toFixed(5)}${h.chainage_m != null ? ` · km ${(h.chainage_m / 1000).toFixed(2)}` : ""}</div>
-      <div>Priority</div><div>${h.priority}</div>
+    <div class="row"><button class="ghost" id="back">← Queue</button><span class="muted small">Esc</span></div>
+    <div class="card hero"><div class="ic ${tone}">${KIND_ICON[h.kind] || "•"}</div>
+      <div><h3>H${h.id} ${esc(h.title)}</h3><div class="row"><span class="pill ${h.status}">${STATUS_TEXT[h.status] || h.status}</span>${h.owner?.urgent && h.status !== "closed" ? '<span class="pill FAIL">urgent</span>' : ""}<span class="small muted">priority ${h.priority}</span></div></div></div>
+    <div class="card"><div class="track"><span class="bar" style="width:${step * 25}%"></span>
+      ${["Reported", "Assigned", "Fix reported", "Verified fixed"].map((t, i) => `<div class="${i <= step ? "done" : ""}"><i>${i <= step ? "✓" : i + 1}</i>${t}</div>`).join("")}</div></div>
+    <div class="links-row">
+      <a target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query=${la},${lo}">📍 Google Maps</a>
+      <a target="_blank" rel="noopener" href="https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${la},${lo}">👁 Street View</a>
+      <a target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination=${la},${lo}">🧭 Directions</a>
+    </div>
+    <div class="kv small card">
+      <div>Where</div><div>${la}, ${lo}${h.chainage_m != null ? ` · km ${(h.chainage_m / 1000).toFixed(2)}` : ""}</div>
       <div>Owner</div><div>${esc(h.owner.primary)}${h.owner.also?.length ? `<br><span class="muted">also ${esc(h.owner.also.join(", "))}</span>` : ""}</div>
-      ${Object.entries(h.attrs).map(([k, v]) => `<div>${esc(k)}</div><div>${esc(typeof v === "number" ? +v.toFixed(3) : v)}</div>`).join("")}
+      <div>Channel</div><div>${esc(h.owner.channel || "-")}</div>
+      ${Object.entries(h.attrs).map(([k, v]) => `<div>${esc(k.replace(/_/g, " "))}</div><div>${esc(typeof v === "number" ? +v.toFixed(3) : v)}</div>`).join("")}
     </div>
     <div class="card tool"><h4>Actions</h4>
-      <div class="row">
-        <button data-s="assigned">Assign</button><button data-s="fix_reported">Fix reported</button><button data-s="rejected">Reject</button>
-      </div>
+      <div class="row"><button data-s="assigned">Assign</button><button data-s="fix_reported">Fix reported</button><button data-s="rejected">Reject</button></div>
       <div class="row" style="margin-top:8px">
-        <select id="vm">
-          <option value="patrol_pass">Verify: patrol pass</option><option value="flash_check">Verify: flash check photo</option>
-          <option value="vibration">Verify: vibration drive</option><option value="marking_photo">Verify: hump marking photo</option>
-        </select>
-        <span id="vx"></span>
-        <button class="primary" id="verify">Verify fix</button>
+        <select id="vm"><option value="patrol_pass">Verify: patrol pass</option><option value="flash_check">Verify: flash check photo</option>
+          <option value="vibration">Verify: vibration drive</option><option value="marking_photo">Verify: hump marking photo</option></select>
+        <span id="vx"></span><button class="primary" id="verify">Verify fix</button>
       </div>
       <div class="small muted">Only a new measurement can close an item. A failed check reopens it.</div>
       <div id="vres" class="small"></div>
     </div>
-    <div class="card"><h4>Draft notice</h4><pre class="small" style="white-space:pre-wrap">${esc(h.draft)}</pre>
-      <button id="copy">Copy</button></div>
+    <div class="card"><h4>Draft notice</h4><pre class="small" style="white-space:pre-wrap">${esc(h.draft)}</pre><button id="copy">Copy notice</button></div>
     <h4>Evidence (${h.evidence.length})</h4>${ev}
     <h4>Timeline</h4><div class="timeline small">${h.events.map((e) => `<div><b>${esc(e.action)}</b> ${esc(e.actor || "")} <span class="muted">${new Date(e.ts * 1000).toLocaleString()}</span> ${esc(e.note || "")}</div>`).join("")}</div>`;
-  $("#back").onclick = () => { S.tab = "queue"; render(); };
-  $("#copy").onclick = () => navigator.clipboard.writeText(h.draft);
-  p.querySelectorAll("[data-s]").forEach((b) => b.onclick = async () => {
-    try { await api(`/api/hazards/${id}/status`, { method: "POST", body: form({ status: b.dataset.s, actor: "officer" }) }); await refresh(); showHazard(id); }
-    catch (e) { alert(e.message); }
-  });
+  p.scrollTop = 0;
+  $("#back").onclick = () => { S.selH = null; selFilters(); setTab("queue"); };
+  $("#copy").onclick = () => { navigator.clipboard?.writeText(h.draft); toast("Notice copied", "ok"); };
+  p.querySelectorAll("[data-s]").forEach((b) => (b.onclick = async () => {
+    try { await api(`/api/hazards/${id}/status`, { method: "POST", body: form({ status: b.dataset.s, actor: "officer" }) }); toast(`H${id}: ${STATUS_TEXT[b.dataset.s]}`, "ok"); await refresh(); showHazard(id); }
+    catch (e) { toast(e.message, "err"); }
+  }));
   const vx = () => {
     const m = $("#vm").value;
     $("#vx").innerHTML = m === "patrol_pass" ? `<label class="small"><input type="checkbox" id="vdark"> vehicle still there</label>`
@@ -143,67 +532,77 @@ async function showHazard(id) {
     if (m === "flash_check") { f.flash = $("#vf1").files[0]; f.noflash = $("#vf2").files[0]; }
     if (m === "vibration") f.motion = $("#vf1").files[0];
     if (m === "marking_photo") { f.photo = $("#vf1").files[0]; f.marked = $("#vmark").checked; }
+    $("#vres").innerHTML = '<span class="spinner"></span> verifying...';
     try {
       const r = await api(`/api/hazards/${id}/verify`, { method: "POST", body: form(f) });
-      $("#vres").textContent = `Result: ${r.status}`; await refresh(); showHazard(id);
+      toast(`H${id}: ${STATUS_TEXT[r.status] || r.status}`, r.status === "closed" ? "ok" : "err"); await refresh(); showHazard(id);
     } catch (e) { $("#vres").textContent = e.message; }
   };
 }
 
-// ---------------------------------------------------------------- stretch
+// ================================================================= stretches
 function renderStretchList(p) {
   const worst = [...S.stretches].filter((s) => s.safe_kmh != null).sort((a, b) => a.safe_kmh - b.safe_kmh).slice(0, 30);
-  p.innerHTML = `<div class="small muted">Lowest safe speeds on this road for a ${$("#vehicle").selectedOptions[0].text.toLowerCase()} (${$("#night").checked ? "night" : "day"}${$("#wet").checked ? ", rain" : ""}). Click one, or a stretch on the map.</div>` +
-    worst.map((s) => `<div class="item" data-id="${s.id}"><div class="ic"><span class="pill ${s.status}">&nbsp;</span></div>
+  p.innerHTML = `<div class="small muted">Lowest safe speeds on this road for a ${$("#vehicle").selectedOptions[0].text.replace(/^\S+\s/, "").toLowerCase()} (${$("#night").checked ? "night" : "day"}${$("#wet").checked ? ", rain" : ""}). Click one, a stretch on the map, or the speed profile.</div>
+    <div id="list">${worst.map((s, i) => `<div class="item" data-id="${s.id}" style="animation-delay:${Math.min(i, 12) * 28}ms">
+      <div class="ic ${s.status}" style="font-size:12px;font-weight:800">${Math.round(s.safe_kmh)}</div>
       <div><div class="t">${s.id} · km ${(s.start_m / 1000).toFixed(1)}</div><div class="s">${esc(s.binding?.text || "")}</div></div>
-      <div class="prio">${Math.round(s.safe_kmh)}<span class="small muted">/${s.posted_kmh}</span></div></div>`).join("");
-  p.querySelectorAll(".item").forEach((el) => el.onclick = () => showStretch(S.stretches.find((s) => s.id === el.dataset.id)));
+      <div class="prio">${Math.round(s.safe_kmh)}<small>of ${s.posted_kmh} posted</small></div></div>`).join("") || '<div class="muted">No measured limits on this road.</div>'}</div>`;
+  p.querySelectorAll(".item").forEach((el) => {
+    const s = S.stretches.find((x) => x.id === el.dataset.id);
+    el.onclick = () => showStretch(s);
+    el.onmouseenter = () => { S.profHover = s; drawProfile(); cursorAt(ll(s.line[Math.floor(s.line.length / 2)])); };
+    el.onmouseleave = () => { S.profHover = null; drawProfile(); cursorAt(null); };
+  });
 }
 
 function showStretch(s) {
-  map.fitBounds(s.line, { maxZoom: 16, padding: [40, 40] });
-  S.tab = "stretch";
-  document.querySelectorAll("#tabs button").forEach((x) => x.classList.toggle("on", x.dataset.tab === "stretch"));
+  S.selS = s.id; S.selH = null; selFilters(); cursorAt(null); drawProfile();
+  if (M) map.fitBounds(boundsOf(s.line.map(ll)), { maxZoom: 16, padding: padding(), duration: 1000 });
+  setTab("stretch", false);
+  const safe = s.safe_kmh != null ? Math.round(s.safe_kmh) : s.advisory_kmh ?? "-";
   $("#pane").innerHTML = `
     <div class="row"><button class="ghost" id="back">← All stretches</button><span class="pill ${s.status}">${s.status}</span></div>
     <h3>${s.id} · km ${(s.start_m / 1000).toFixed(1)} to ${(s.end_m / 1000).toFixed(1)}</h3>
-    <div class="speeds card">
-      <div><div class="v">${s.legal_kmh}</div><div class="l">legal for class</div></div>
-      <div><div class="v">${s.posted_kmh ?? "-"}</div><div class="l">posted</div></div>
-      <div><div class="v" style="color:${COLORS[s.status]}">${s.safe_kmh != null ? Math.round(s.safe_kmh) : "-"}</div><div class="l">safe tonight</div></div>
+    <div class="signs card">
+      <div><div class="sign legal">${s.legal_kmh}</div><div class="l">legal for class</div></div>
+      <div><div class="sign">${s.posted_kmh ?? "-"}</div><div class="l">posted</div></div>
+      <div><div class="sign ${s.status === "green" ? "ok" : s.status === "red" ? "red" : "safe"}">${safe}</div><div class="l">safe tonight</div></div>
     </div>
     <div class="card"><b>Why:</b> ${esc(s.binding?.text || "No measured hazard limits this stretch.")}
-      ${s.binding?.hazard_id ? `<br><a href="#" id="hz">Open H${s.binding.hazard_id}</a>` : ""}</div>
+      ${s.binding?.hazard_id ? `<br><a href="#" id="hz">Open H${s.binding.hazard_id} →</a>` : ""}</div>
     <div class="card small">${s.constraints.map((c) => `<div>${Math.round(c.kmh)} km/h · ${esc(c.text)}</div>`).join("") || "No constraints."}</div>
-    <div class="card small">Measured night speeds: ${s.v85_kmh != null ? `85th percentile <b>${Math.round(s.v85_kmh)} km/h</b>, ${s.gap_kmh > 0 ? `<b style="color:var(--fail)">${Math.round(s.gap_kmh)} km/h above safe</b>` : "within safe"}` : "no samples yet"}.</div>
+    <div class="card small">Measured night speeds: ${s.v85_kmh != null ? `85th percentile <b>${Math.round(s.v85_kmh)} km/h</b>, ${s.gap_kmh > 0 ? `<b style="color:var(--fail)">${Math.round(s.gap_kmh)} km/h above safe</b>` : "within safe"}` : "no samples yet"}. ${s.lit ? "Street-lit." : "Unlit."}</div>
     <div class="small muted">Safe speed = highest speed at which a driver can stop within the distance the hazard can be seen (IRC SSD, reaction 2.5 s). Assumptions in the README.</div>`;
-  $("#back").onclick = () => renderStretchList($("#pane"));
+  $("#pane").scrollTop = 0;
+  $("#back").onclick = () => { S.selS = null; selFilters(); drawProfile(); setTab("stretch"); };
   if (s.binding?.hazard_id) $("#hz").onclick = (e) => { e.preventDefault(); showHazard(s.binding.hazard_id); };
 }
 
-// ---------------------------------------------------------------- analyse
+// ================================================================= analyse
 function renderAnalyse(p) {
   p.innerHTML = `
-    <div class="card tool"><h4>Rear check (flash / no-flash)</h4>
+    <div class="card tool"><h4>📸 Rear check (flash / no-flash)</h4>
       <div class="small muted">Two photos of a vehicle rear, a second apart: one with the phone torch, one without. The number plate is the brightness ruler.</div>
       <div class="row"><label class="small">Flash <input type="file" id="fl" accept="image/*"></label><label class="small">No flash <input type="file" id="nf" accept="image/*"></label></div>
-      <div class="row"><select id="vc">${Object.keys(S.cfg.vehicle_classes).map((k) => `<option>${k}</option>`).join("")}</select>
-        <button id="smp1">Use sample: fake tape</button><button id="smp2">sample: genuine</button><button class="primary" id="go1">Check</button></div>
+      <div class="row"><select id="vc">${Object.keys(S.cfg.vehicle_classes).map((k) => `<option value="${k}">${esc(S.cfg.vehicle_classes[k].label)}</option>`).join("")}</select>
+        <button id="smp1">Sample: fake tape</button><button id="smp2">Sample: genuine</button><button class="primary" id="go1">Check</button></div>
       <div id="r1"></div></div>
-    <div class="card tool"><h4>Patrol dashcam clip</h4>
+    <div class="card tool"><h4>🎥 Patrol dashcam clip</h4>
       <div class="small muted">Night video from a patrol car, plus its GPS log (CSV t,lat,lon,speed). Finds stopped heavy vehicles that return little light.</div>
       <div class="row"><label class="small">Video <input type="file" id="pv" accept="video/*"></label><label class="small">GPS <input type="file" id="pg" accept=".csv"></label></div>
       <div class="row"><label class="small">Patrol speed <input type="number" id="pe" value="60" style="width:70px"> km/h</label>
         <button id="smp3">Use demo clip</button><button class="primary" id="go2">Analyse</button></div>
       <div id="r2"></div></div>
-    <div class="card tool"><h4>Vibration log</h4>
+    <div class="card tool"><h4>📳 Vibration log</h4>
       <div class="small muted">Accelerometer + GPS CSV from a phone in a bus or van (own format, Sensor Logger or phyphox). Finds humps, potholes and rough road.</div>
       <div class="row"><label class="small">Motion <input type="file" id="vf" accept=".csv"></label><label class="small">GPS file, if separate <input type="file" id="vg" accept=".csv"></label></div>
       <div class="row"><button id="smp4">Use sample drive</button><button class="primary" id="go3">Ingest</button></div>
       <div id="r3"></div></div>`;
   let s1 = null, s3 = null, s4 = null;
-  $("#smp1").onclick = () => { s1 = "fake"; $("#r1").innerHTML = '<span class="small muted">sample: fake tape (synthetic)</span>'; };
-  $("#smp2").onclick = () => { s1 = "genuine"; $("#r1").innerHTML = '<span class="small muted">sample: genuine tape (synthetic)</span>'; };
+  const pickSample = (btns, on) => btns.forEach((b) => b.classList.toggle("on", b === on));
+  $("#smp1").onclick = (e) => { s1 = "fake"; pickSample([$("#smp1"), $("#smp2")], e.target); $("#r1").innerHTML = '<span class="small muted">sample: fake tape (synthetic)</span>'; };
+  $("#smp2").onclick = (e) => { s1 = "genuine"; pickSample([$("#smp1"), $("#smp2")], e.target); $("#r1").innerHTML = '<span class="small muted">sample: genuine tape (synthetic)</span>'; };
   $("#smp3").onclick = () => { s3 = true; $("#r2").innerHTML = '<span class="small muted">demo clip selected (synthetic, 33 s)</span>'; };
   $("#smp4").onclick = () => { s4 = true; $("#r3").innerHTML = '<span class="small muted">sample drive selected (synthetic)</span>'; };
   $("#go1").onclick = async () => {
@@ -211,13 +610,14 @@ function renderAnalyse(p) {
     try {
       const fl = $("#fl").files[0] || (s1 && await fetchFile(`/samples/rear_${s1}_flash.jpg`));
       const nf = $("#nf").files[0] || (s1 && await fetchFile(`/samples/rear_${s1}_noflash.jpg`));
-      if (!fl) throw new Error("choose a flash photo or a sample");
+      if (!fl) throw new Error("Choose a flash photo or a sample.");
       const r = await api("/api/visibility/check", { method: "POST", body: form({ flash: fl, noflash: nf, vehicle_class: $("#vc").value, save: false }) });
-      box.innerHTML = `<div class="row"><span class="pill ${r.verdict}">${r.verdict}</span><b>${r.score != null ? r.score + "/100" : "no score"}</b></div>
+      box.innerHTML = `<div class="gauge">${gauge(r.score, r.verdict)}<div><span class="pill ${r.verdict}">${r.verdict}</span>
+          ${r.seeing ? `<div class="small" style="margin-top:4px">Seen at about <b>${Math.round(r.seeing.est_seeing_m)} m</b> on low beam → safe approach <b>${Math.round(r.seeing.safe_kmh)} km/h</b>.</div>` : ""}</div></div>
         <ul class="small">${r.reasons.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>
         ${r.warnings.length ? `<div class="small muted">${r.warnings.map(esc).join("<br>")}</div>` : ""}
-        ${r.seeing ? `<div class="small">Seen at about <b>${Math.round(r.seeing.est_seeing_m)} m</b> on low beam → safe approach ${Math.round(r.seeing.safe_kmh)} km/h.</div>` : ""}
-        ${r.annotated_url ? `<img class="evidence" src="${r.annotated_url}">` : ""}`;
+        ${r.annotated_url ? `<img class="evidence" src="${r.annotated_url}" alt="annotated">` : ""}`;
+      animateGauges(box);
     } catch (e) { box.textContent = e.message; }
   };
   $("#go2").onclick = async () => {
@@ -225,10 +625,12 @@ function renderAnalyse(p) {
     try {
       const v = $("#pv").files[0] || (s3 && await fetchFile("/demo-assets/patrol_demo.mp4"));
       const g = $("#pg").files[0] || (s3 && await fetchFile("/demo-assets/patrol_gps.csv"));
-      if (!v) throw new Error("choose a video or the demo clip");
+      if (!v) throw new Error("Choose a video or the demo clip.");
       const r = await api("/api/patrol/analyse", { method: "POST", body: form({ video: v, gps: g, ego_kmh: $("#pe").value }) });
-      box.innerHTML = `<div class="small">${r.vehicles.length} vehicle(s) tracked, ${r.hazards.length} dark stopped → ledger.</div>` +
-        r.vehicles.map((x) => `<div class="small">• track ${x.track}: ${x.stopped ? "stopped" : x.oncoming ? "oncoming" : "moving"}, returns ${Math.round(x.conspicuity * 100)}% of a compliant rear${x.dark ? " <b style='color:var(--fail)'>DARK</b>" : ""}${x.hazard_id ? ` → H${x.hazard_id}` : ""}</div>`).join("");
+      box.innerHTML = `<div class="small">${r.vehicles.length} vehicle(s) tracked, <b>${r.hazards.length} dark stopped</b> → ledger.</div>` +
+        r.vehicles.map((x) => `<div class="small">• track ${x.track}: ${x.stopped ? "stopped" : x.oncoming ? "oncoming" : "moving"}, returns ${Math.round(x.conspicuity * 100)}% of a compliant rear${x.dark ? " <b style='color:var(--fail)'>DARK</b>" : ""}${x.hazard_id ? ` → <a href="#" data-h="${x.hazard_id}">H${x.hazard_id}</a>` : ""}</div>`).join("");
+      box.querySelectorAll("[data-h]").forEach((a) => (a.onclick = (e) => { e.preventDefault(); showHazard(+a.dataset.h); }));
+      toast(`${r.hazards.length} dark stopped vehicle(s) added to the ledger`, "ok");
       await refresh();
     } catch (e) { box.textContent = e.message; }
   };
@@ -236,40 +638,45 @@ function renderAnalyse(p) {
     const box = $("#r3"); box.innerHTML = '<span class="spinner"></span> ingesting...';
     try {
       const f = $("#vf").files[0] || (s4 && await fetchFile("/samples/drive_rural_demo.csv"));
-      if (!f) throw new Error("choose a CSV or the sample");
+      if (!f) throw new Error("Choose a CSV or the sample.");
       const r = await api("/api/vibration/ingest", { method: "POST", body: form({ motion: f, gps: $("#vg").files[0] }) });
       box.innerHTML = `<div class="small">${r.events.length} event(s), ${r.segments.filter((s) => s.class !== "smooth").length} rough segment(s) → ${r.hazards.length} ledger update(s).</div>` +
         r.events.map((e) => `<div class="small">• ${e.kind} ${e.peak_g} g at ${Math.round(e.speed_kmh)} km/h</div>`).join("");
+      toast(`${r.hazards.length} ledger update(s) from the drive`, "ok");
       await refresh();
     } catch (e) { box.textContent = e.message; }
   };
 }
 
-// ---------------------------------------------------------------- copilot
+// ================================================================= copilot
 function renderCopilot(p) {
   p.innerHTML = `
     <div class="small muted">Answers only from the ledger and the rules file, with citations. Engine: <b>${S.cfg.copilot_engine === "claude" ? "Claude" : "offline"}</b>${S.cfg.copilot_engine === "claude" ? "" : " (set ANTHROPIC_API_KEY for Claude, Hindi and Odia)"}.</div>
-    <div class="row">${["Which dark trucks are stopped tonight?", "Which stretch has the lowest safe speed?", "Open humps on this road", "What does Rule 104 say about tape?"].map((q) => `<button class="small sug">${q}</button>`).join("")}</div>
-    <div class="chat" id="chat">${S.chat.map((m) => `<div class="msg ${m.q ? "q" : "a"}">${esc(m.text)}${m.cites?.length ? `<div class="small muted">cites: ${m.cites.map(esc).join(", ")}</div>` : ""}${m.note ? `<div class="small muted">${esc(m.note)}</div>` : ""}</div>`).join("")}</div>
+    <div class="chips">${["Which dark trucks are stopped tonight?", "Which stretch has the lowest safe speed?", "Open humps on this road", "What does Rule 104 say about tape?"].map((q) => `<button class="chip sug">${q}</button>`).join("")}</div>
+    <div class="chat" id="chat">${S.chat.map((m) => `<div class="msg ${m.q ? "q" : "a"}">${esc(m.text)}${m.cites?.length ? `<div class="small muted">cites: ${m.cites.map(esc).join(", ")}</div>` : ""}${m.note ? `<div class="small muted">${esc(m.note)}</div>` : ""}</div>`).join("")}
+      ${S.busy ? '<div class="msg a typing"><span></span><span></span><span></span></div>' : ""}</div>
     <div class="row"><input id="q" style="flex:1" placeholder="Ask, or 'draft notice for H12'"><select id="lang"><option>English</option><option>Hindi</option><option>Odia</option></select><button class="primary" id="ask">Ask</button></div>`;
+  const lang = S.lang || "English"; $("#lang").value = lang; $("#lang").onchange = () => (S.lang = $("#lang").value);
   const ask = async (q) => {
-    if (!q) return;
-    S.chat.push({ q: true, text: q }); renderCopilot(p);
+    if (!q || S.busy) return;
+    S.chat.push({ q: true, text: q }); S.busy = true; renderCopilot(p); p.scrollTop = 1e9;
     try {
-      const r = await api("/api/copilot", { method: "POST", body: form({ question: q, lang: $("#lang").value }) });
+      const r = await api("/api/copilot", { method: "POST", body: form({ question: q, lang: S.lang || "English" }) });
       S.chat.push({ text: r.answer, cites: r.citations, note: r.note });
     } catch (e) { S.chat.push({ text: "Error: " + e.message }); }
-    renderCopilot(p); $("#pane").scrollTop = 1e9;
+    S.busy = false;
+    if (S.tab === "copilot") { renderCopilot(p); p.scrollTop = 1e9; $("#q").focus(); }
   };
-  p.querySelectorAll(".sug").forEach((b) => b.onclick = () => ask(b.textContent));
+  p.querySelectorAll(".sug").forEach((b) => (b.onclick = () => ask(b.textContent)));
   $("#ask").onclick = () => ask($("#q").value.trim());
   $("#q").onkeydown = (e) => { if (e.key === "Enter") ask($("#q").value.trim()); };
 }
 
-// ---------------------------------------------------------------- proof
+// ================================================================= proof
 async function renderProof(p) {
-  p.innerHTML = '<span class="spinner"></span>';
+  p.innerHTML = '<div class="skel"></div><div class="skel"></div>';
   const r = await api(`/api/proof?route=${S.route}`);
+  if (S.tab !== "proof") return;
   const st = r.stretches || {};
   p.innerHTML = `
     <div class="small muted">A hazard counts as fixed only when a later measurement shows it fixed.</div>
@@ -277,12 +684,16 @@ async function renderProof(p) {
       <div class="card"><div class="stat">${r.closed}<span class="muted small"> / ${r.total}</span></div><div class="muted small">items verified fixed</div></div>
       <div class="card"><div class="stat">${st.red_before ?? "-"} → ${st.red_now ?? "-"}</div><div class="muted small">red stretches (goods, night) before vs now</div></div>
     </div>
-    <div class="card"><table class="small" style="width:100%"><tr class="muted"><td>Kind</td><td>found</td><td>fixed</td><td>open</td><td>median days</td></tr>
-      ${Object.entries(r.by_kind).map(([k, v]) => `<tr><td>${KIND_ICON[k] || ""} ${esc(S.cfg.kinds[k] || k)}</td><td>${v.found}</td><td>${v.fixed}</td><td>${v.open}</td><td>${v.median_days_to_fix ?? "-"}</td></tr>`).join("")}</table></div>
+    <div class="card"><h4>Fixed vs found, by kind</h4><div class="bars">${Object.entries(r.by_kind).map(([k, v]) => `
+      <div class="b" style="grid-template-columns:120px 1fr 96px"><span>${KIND_ICON[k] || ""} ${esc(SHORT[k] || k)}</span>
+        <div class="track2"><i style="width:0;background:var(--pass)" data-w="${v.found ? (v.fixed / v.found) * 100 : 0}"></i></div>
+        <span class="small">${v.fixed}/${v.found}${v.median_days_to_fix != null ? ` · ${v.median_days_to_fix} d` : ""}</span></div>`).join("")}</div>
+      <div class="small muted" style="margin-top:8px">Right column: fixed / found · median days to a verified fix. ${Object.values(r.by_kind).reduce((a, v) => a + v.open, 0)} still open.</div></div>
     <div class="card small">Crashes: ${esc(r.crash_note)}</div>`;
+  requestAnimationFrame(() => requestAnimationFrame(() => p.querySelectorAll("[data-w]").forEach((i) => (i.style.width = i.dataset.w + "%"))));
 }
 
-// ---------------------------------------------------------------- motion
+// ================================================================= motion
 // Count numbers up whenever a stat card appears, so changes are noticed.
 function countUp(el) {
   const node = [...el.childNodes].find((n) => n.nodeType === 3 && /\d/.test(n.textContent));
@@ -297,7 +708,6 @@ function countUp(el) {
   };
   requestAnimationFrame(tick);
 }
-new MutationObserver(() => $("#pane").querySelectorAll(".stat, .speeds .v, .big").forEach(countUp))
-  .observe($("#pane"), { childList: true, subtree: true });
+new MutationObserver(() => $("#pane").querySelectorAll(".stat, .sign, .big").forEach(countUp)).observe($("#pane"), { childList: true, subtree: true });
 
 init().catch((e) => { $("#pane").textContent = "Could not load: " + e.message; });
