@@ -1,0 +1,18 @@
+# Render blueprint: New > Blueprint > pick this repo. Free plan is enough for the demo.
+# The demo ledger is built during the build, so a cold start serves at once.
+# Free instances have no persistent disk: reports sent to the live demo are lost on restart.
+services:
+  - type: web
+    name: nightproof
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt && python -c "from nightproof.server import create_app; create_app()"
+    startCommand: python app.py
+    healthCheckPath: /api/config
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.7
+      - key: NIGHTPROOF_DEMO
+        value: "1"
+      - key: ANTHROPIC_API_KEY   # optional: copilot's Claude mode; leave empty for offline answers
+        sync: false

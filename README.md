@@ -112,6 +112,10 @@ warns once: tap Advanced, then Proceed. A tunnel (for example `cloudflared tunne
 too. Torch control works in Chrome on Android; elsewhere the self-check falls back to two photos. Once opened, Drive
 and Report keep working with no signal (reports wait in a queue and send later). Chrome offers to install them as apps.
 
+Deploy: on Render choose New > Blueprint and pick this repository; `render.yaml` does the rest (free plan,
+HTTPS included, so phone cameras and sensors work). The free plan sleeps after 15 idle minutes and keeps no disk,
+so the demo ledger is rebuilt at each deploy and live reports are lost on restart.
+
 Other commands:
 
 ```
