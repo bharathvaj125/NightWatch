@@ -1,0 +1,136 @@
+"""Seed a DEMO ledger so the dashboard has something to show before field data.
+
+Every demo row is flagged demo=1 and the apps show a DEMO banner. The rows are
+produced by running the real pipelines on SYNTHETIC inputs (rendered scenes,
+simulated drives); nothing here is a field measurement. Replace it by running
+the same pipelines on the team's recordings (see README section 4).
+"""
+from __future__ import annotations
+
+import base64
+import hashlib
+import json
+import time
+
+import cv2
+import numpy as np
+
+from . import config, geo, services
+from .synth import drive_log, rear_scene
+
+DEMO = config.DATA / "demo"
+
+
+def _routes():
+    return json.loads((DEMO / "routes.json").read_text(encoding="utf-8"))["routes"]
+
+
+def _at(route, km):
+    return geo.point_at([tuple(p) for p in route["line"]], km * 1000)
+
+
+def _photo(kind, seed):
+    rng = np.random.default_rng(seed)
+    img = np.full((480, 640, 3), (70, 80, 85), np.uint8)
+    img[240:] = (60, 62, 64)
+    img = cv2.add(img, rng.integers(0, 25, img.shape, dtype=np.uint8))
+    if kind == "damaged_road":
+        cv2.ellipse(img, (320, 360), (150, 45), 0, 0, 360, (30, 32, 35), -1)
+    elif kind == "missing_sign":
+        cv2.line(img, (480, 360), (480, 150), (150, 150, 150), 6)
+    else:
+        cv2.rectangle(img, (220, 280), (420, 400), (40, 90, 120), -1)
+    cv2.putText(img, "DEMO (synthetic photo)", (12, 30), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (255, 255, 255), 2)
+    return cv2.imencode(".jpg", img)[1].tobytes()
+
+
+def _signed_meta(img, lat, lon, kind, key):
+    from cryptography.hazmat.primitives import hashes
+    from cryptography.hazmat.primitives.asymmetric import ec
+    from cryptography.hazmat.primitives.asymmetric.utils import decode_dss_signature
+    from .ledger.originality import canonical_payload
+    nums = key.public_key().public_numbers()
+    b64u = lambda i: base64.urlsafe_b64encode(i.to_bytes(32, "big")).rstrip(b"=").decode()
+    jwk = {"kty": "EC", "crv": "P-256", "x": b64u(nums.x), "y": b64u(nums.y)}
+    meta = {"lat": lat, "lon": lon, "capture_ts": int(time.time() * 1000), "kind": kind, "captured_in_app": True,
+            "accuracy_m": 9, "motion": [[0.02 * (i % 5), 0.1, 9.8 + 0.04 * (i % 3)] for i in range(12)],
+            "public_key": jwk}
+    der = key.sign(canonical_payload(hashlib.sha256(img).hexdigest(), meta), ec.ECDSA(hashes.SHA256()))
+    r, s = decode_dss_signature(der)
+    meta["signature"] = base64.b64encode(r.to_bytes(32, "big") + s.to_bytes(32, "big")).decode()
+    return meta
+
+
+def seed_demo(ledger, verbose=True):
+    t0 = time.time()
+    say = print if verbose else (lambda *a: None)
+    say("[demo] seeding a DEMO ledger from synthetic inputs (first run only)...")
+    routes = _routes()
+    for r in routes:
+        ledger.add_route(r, demo=True)
+    nh, rural = routes[0], routes[1]
+
+    # Vibration: one simulated night drive on each road.
+    d = drive_log([tuple(p) for p in nh["line"]], humps=[6200, 18800, 31500], harsh=[24400], potholes=[9300, 27800],
+                  rough=[(14000, 14600, 1.6), (36200, 36800, 3.2)], cruise_kmh=72, seed=11)
+    services.record_vibration(ledger, d, demo=True, source="vibration:bus_demo")
+    d = drive_log([tuple(p) for p in rural["line"]], humps=[1800, 6400], potholes=[3300, 3420, 8100],
+                  rough=[(2900, 4100, 3.2), (7600, 8600, 1.7)], cruise_kmh=40, seed=12)
+    services.record_vibration(ledger, d, demo=True, source="vibration:milkvan_demo")
+
+    # Anonymous night speeds (stand-in for tracker / app averages).
+    rng = np.random.default_rng(5)
+    rows = []
+    n_st = int(geo.cumulative([tuple(p) for p in nh["line"]])[-1] // config.STRETCH_M) + 1
+    for i in range(n_st):
+        for v in rng.normal(74, 9, 25):
+            rows.append(("nh16", i, float(max(30, v)), time.time(), 1))
+    ledger.add_speeds(rows)
+
+    # Patrol: cached result of the synthetic patrol clip (scripts/make_demo_assets.py).
+    cached = DEMO / "patrol_result.json"
+    if cached.exists():
+        res = json.loads(cached.read_text(encoding="utf-8"))
+        for v in res["vehicles"]:
+            snap = DEMO / f"patrol_snap_{v['track']}.jpg"
+            if snap.exists():
+                v["snapshot_jpg"] = snap.read_bytes()
+        services.record_patrol(ledger, res, demo=True, source="patrol:demo_clip")
+
+    # Tape checks at a truck lay-by on NH-16 (synthetic rear photos).
+    from .vision import check_vehicle
+    lay = _at(nh, 21.3)
+    for i, (tape, cover) in enumerate([("fake", 0.9), ("none", 0.0), ("genuine", 0.4)]):
+        nf, fl, _ = rear_scene(tape=tape, cover=cover, seed=40 + i)
+        r = check_vehicle(fl, nf)
+        services.record_visibility(ledger, r, lay[0] + 0.0004 * i, lay[1], demo=True, source="rto_night_drive:demo")
+
+    # Citizen reports, signed like the phone app signs them.
+    from cryptography.hazmat.primitives.asymmetric import ec
+    from .ledger import check_report
+    keys = [ec.generate_private_key(ec.SECP256R1()) for _ in range(3)]
+    reports = [("damaged_road", _at(rural, 3.36), "Big pit after the culvert, bikes fall at night", 0),
+               ("damaged_road", _at(rural, 3.37), "Same pit, still not filled", 1),
+               ("missing_sign", _at(nh, 30.2), "Speed breaker sign knocked down", 2),
+               ("obstruction", _at(nh, 38.9), "Sand heap on the left lane, no reflector", 0)]
+    for k, (kind, (lat, lon), note, who) in enumerate(reports):
+        img = _photo(kind, k)
+        meta = _signed_meta(img, lat, lon, kind, keys[who])
+        chk = check_report(img, meta, ledger)
+        if chk["accepted"]:
+            ledger.report(kind, lat, lon, "citizen", media=services.save_media(img), checks=chk["checks"],
+                          reporter_id=chk["reporter_id"], phash=chk["phash"], demo=True,
+                          attrs={"note": note, "trust": chk["weight"]})
+
+    # Show the loop: one pothole fixed and verified by a later drive.
+    pots = [h for h in ledger.hazards(kind="pothole") if h["route_id"] == "nh16"]
+    if pots:
+        h = pots[-1]
+        ledger.set_status(h["id"], "assigned", "officer:demo", "work order issued")
+        ledger.set_status(h["id"], "fix_reported", "contractor:demo", "patched")
+        ledger.verify_fix(h["id"], "vibration:bus_demo", {"method": "vibration", "events_near": [],
+                                                         "passed_location": True}, fixed=True)
+    dv = ledger.hazards(kind="dark_vehicle")
+    if dv:
+        ledger.set_status(dv[0]["id"], "assigned", "officer:demo", "patrol sent")
+    say(f"[demo] done in {time.time() - t0:.0f} s: {ledger.stats()}")

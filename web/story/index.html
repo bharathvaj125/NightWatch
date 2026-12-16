@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NightProof: the number plate is the ruler</title>
+<meta name="description" content="NightProof checks a truck's reflective tape against its own number plate, finds dark stopped trucks, and proves a road got safer.">
+<link rel="icon" href="/shared/icon-192.png">
+<link rel="stylesheet" href="/shared/np.css">
+<link rel="stylesheet" href="story.css?v=3">
+</head>
+<body>
+<nav id="top">
+  <a class="brand" href="#hero"><span class="logo">◐</span> <b>NightProof</b></a>
+  <div class="links">
+    <a href="#sim">Stop in time?</a><a href="#ruler">The ruler</a><a href="#loop">How it works</a><a href="#film">Film</a>
+    <a class="cta" href="/command/">Open Command →</a>
+  </div>
+</nav>
+
+<!-- 1. HERO ---------------------------------------------------------- -->
+<section id="hero">
+  <canvas id="heroCanvas" aria-label="Animated night road: a stopped truck ahead, seen only by its reflective tape"></canvas>
+  <div class="hero-copy">
+    <div class="kicker">Road Safety Hackathon 2027 · Team CATALYX · Theme 01</div>
+    <h1>At night, a stopped truck<br>is <span class="glow">only its tape.</span></h1>
+    <p>Fake or faded reflective tape makes a truck invisible until it is too late to stop.
+       NightProof measures that tape with the one thing every truck already carries:
+       <b>its own number plate</b>.</p>
+    <div class="row hero-btns">
+      <div class="seg" id="heroTape">
+        <button data-q="1" class="on">Genuine tape</button>
+        <button data-q="0.04">Fake tape</button>
+      </div>
+      <a class="btn primary" href="#sim">Try it yourself ↓</a>
+    </div>
+    <div class="hero-read" id="heroRead"></div>
+  </div>
+  <div class="scroll-cue">scroll</div>
+</section>
+
+<!-- 2. SIMULATOR ----------------------------------------------------- -->
+<section id="sim" class="band">
+  <div class="wrap">
+    <div class="sec-head reveal">
+      <div class="num">01</div>
+      <div><h2>Will you stop in time?</h2>
+      <p class="muted">You are driving at night on low beam. A truck has broken down in your lane.
+         Change its tape and your speed, then drive. The numbers use the same formulas as the app:
+         IRC stopping sight distance with a 2.5&nbsp;s reaction time.</p></div>
+    </div>
+    <div class="sim-grid">
+      <div class="sim-stage reveal">
+        <canvas id="simCanvas"></canvas>
+        <div id="simBanner" class="banner"></div>
+        <div class="bar"><div class="track" id="simTrack"></div></div>
+      </div>
+      <div class="sim-ctrl reveal">
+        <label>Tape brightness <b id="qv"></b>
+          <input type="range" id="q" min="2" max="100" value="100"></label>
+        <div class="presets small">
+          <button data-q="100">Genuine</button><button data-q="35">Dusty</button><button data-q="10">Faded</button><button data-q="3">Fake</button>
+        </div>
+        <label>Your speed <b id="vv"></b>
+          <input type="range" id="v" min="30" max="110" step="5" value="80"></label>
+        <label class="row small"><input type="checkbox" id="wet"> Wet road</label>
+        <div class="meters">
+          <div><div class="mv" id="mSee">-</div><div class="ml">you see it at</div></div>
+          <div><div class="mv" id="mStop">-</div><div class="ml">you need to stop</div></div>
+          <div><div class="mv" id="mSafe">-</div><div class="ml">safe speed</div></div>
+        </div>
+        <button class="btn primary big-btn" id="drive">▶ Drive</button>
+        <p class="small muted">Why the fourth root? Headlight light falls with distance², and the light coming back
+          falls again with distance², so the tape's glow drops with distance⁴. Halve the tape and you lose only 16% of the distance,
+          but a fake tape (3%) loses 58% of it.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- 3. THE RULER ----------------------------------------------------- -->
+<section id="ruler" class="band alt">
+  <div class="wrap">
+    <div class="sec-head reveal">
+      <div class="num">02</div>
+      <div><h2>The number plate is the ruler.</h2>
+      <p class="muted">A phone photo can't measure brightness on its own: the flash, the distance and the
+         camera all change the numbers. But the plate is made of retro-reflective film too, and it sits right
+         next to the tape. So NightProof compares the two. Move the slider: everything gets brighter or darker,
+         but <b>the ratio stays put</b>.</p></div>
+    </div>
+    <div class="ruler-grid">
+      <div class="ruler-stage reveal">
+        <canvas id="rulerCanvas"></canvas>
+        <button class="btn flash" id="snap">⚡ Flash check</button>
+      </div>
+      <div class="ruler-ctrl reveal">
+        <div class="seg" id="rulerTape">
+          <button data-k="genuine" class="on">Genuine tape</button><button data-k="faded">Faded</button><button data-k="fake">Fake</button>
+        </div>
+        <label>Flash strength and distance <b id="ev"></b>
+          <input type="range" id="exp" min="15" max="100" value="55"></label>
+        <div class="bars">
+          <div class="b"><span>Plate</span><div class="bt"><i id="bP"></i></div><em id="tP"></em></div>
+          <div class="b"><span>Tape</span><div class="bt"><i id="bT" class="red"></i></div><em id="tT"></em></div>
+        </div>
+        <div class="score-wrap">
+          <svg viewBox="0 0 120 120" class="gauge"><circle cx="60" cy="60" r="50" class="g-bg"/>
+            <circle cx="60" cy="60" r="50" class="g-fg" id="gArc"/></svg>
+          <div class="score-in"><div id="gScore" class="big">-</div><div id="gVerdict" class="pill">-</div></div>
+        </div>
+        <p class="small muted" id="rulerNote"></p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- 4. THE LOOP ------------------------------------------------------ -->
+<section id="loop" class="band">
+  <div class="wrap">
+    <div class="sec-head reveal">
+      <div class="num">03</div>
+      <div><h2>From one photo to a road that is provably safer.</h2>
+      <p class="muted">Four sensors anyone already has, one ledger that only closes a problem when a new measurement shows it fixed.</p></div>
+    </div>
+    <div class="steps">
+      <svg class="wire" viewBox="0 0 1000 20" preserveAspectRatio="none"><path d="M0 10 H1000"/></svg>
+      <article class="step reveal" style="--d:0s">
+        <div class="ico">📸</div><h3>Flash check</h3>
+        <p>Two phone photos at a toll plaza or check post. Tape vs plate gives a 0-100 score, with the photo as evidence.</p>
+        <div class="tag">Officer · fleet owner · driver</div>
+      </article>
+      <article class="step reveal" style="--d:.12s">
+        <div class="ico">🎥</div><h3>Patrol camera</h3>
+        <p>A dashcam on a highway patrol car spots trucks that are stopped and dark, and puts them on the map at once.</p>
+        <div class="tag">NHAI patrol · Highway police</div>
+      </article>
+      <article class="step reveal" style="--d:.24s">
+        <div class="ico">🚌</div><h3>Ride along</h3>
+        <p>A phone on a bus dashboard logs speed breakers and potholes from vibration, and turns them into safe speeds per 200 m.</p>
+        <div class="tag">State buses · school vans</div>
+      </article>
+      <article class="step reveal" style="--d:.36s">
+        <div class="ico">🔏</div><h3>Proof ledger</h3>
+        <p>Signed reports, routed to the right owner. Closed only by a fresh check that passes, never by a click.</p>
+        <div class="tag">PWD · NHAI · RTO</div>
+      </article>
+    </div>
+    <div class="live reveal" id="live">
+      <div><div class="cnt" data-k="hazards">0</div><div class="muted small">hazards in the ledger</div></div>
+      <div><div class="cnt" data-k="evidence">0</div><div class="muted small">pieces of evidence</div></div>
+      <div><div class="cnt" data-k="closed">0</div><div class="muted small">verified fixed</div></div>
+      <div><div class="cnt" data-k="red">0</div><div class="muted small">red stretches on NH-16, before → now</div></div>
+    </div>
+    <p class="small muted center">Live from this server's ledger. Demo rows are synthetic and are marked as such in Command.</p>
+  </div>
+</section>
+
+<!-- 5. FILM ---------------------------------------------------------- -->
+<section id="film" class="band alt">
+  <div class="wrap">
+    <div class="sec-head reveal">
+      <div class="num">04</div>
+      <div><h2>Watch it work.</h2>
+      <p class="muted">Left: the explainer, under a minute. Right: the patrol pipeline running on a synthetic night clip,
+         flagging trucks that are stopped with their tape dark.</p></div>
+    </div>
+    <div class="films">
+      <figure class="reveal"><video id="trailer" src="/demo-assets/nightproof_explainer.mp4" controls playsinline preload="metadata" poster="/demo-assets/explainer_poster.jpg"></video>
+        <figcaption>NightProof in 53 seconds</figcaption></figure>
+      <figure class="reveal"><video src="/demo-assets/patrol_demo_web.mp4" muted loop autoplay playsinline preload="metadata"></video>
+        <figcaption>Patrol camera: dark stopped trucks get flagged</figcaption></figure>
+    </div>
+  </div>
+</section>
+
+<!-- 6. CTA ----------------------------------------------------------- -->
+<section id="go" class="band">
+  <div class="wrap center">
+    <h2 class="reveal">Open the apps.</h2>
+    <div class="apps">
+      <a class="app reveal" href="/command/" style="--d:0s"><div class="ico">🗺️</div><b>Command</b><span>For the road owner: map, action queue, proof, copilot.</span></a>
+      <a class="app reveal" href="/drive/" style="--d:.1s"><div class="ico">🚛</div><b>Drive</b><span>For the driver: spoken alerts, tape self-check, record the road.</span></a>
+      <a class="app reveal" href="/report/" style="--d:.2s"><div class="ico">📍</div><b>Report</b><span>For anyone: a signed photo report that works offline.</span></a>
+    </div>
+    <p class="small muted">NightProof is a proof of concept. Scores are calibrated on synthetic scenes until field photo pairs are in.</p>
+  </div>
+</section>
+
+<script type="module" src="story.js?v=3"></script>
+</body>
+</html>

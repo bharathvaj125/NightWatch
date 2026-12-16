@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b0f14">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="/shared/icon-192.png">
+<title>NightProof Report</title>
+<link rel="stylesheet" href="/shared/np.css">
+<style>
+  body { max-width: 520px; margin: 0 auto; }
+  header { padding: 10px 14px; border-bottom: 1px solid var(--line); }
+  main { padding: 12px; display: flex; flex-direction: column; gap: 12px; }
+  .kinds { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .kinds button { padding: 14px 8px; font-size: 15px; } .kinds button.on { border-color: var(--accent); color: var(--accent); }
+  video, #shot { width: 100%; border-radius: 10px; background: #000; }
+  textarea { width: 100%; min-height: 60px; }
+</style>
+</head>
+<body>
+<div id="demo" class="demo-banner" hidden>DEMO server: reports go to a demo ledger.</div>
+<header><b>◐ <span id="brand">NightProof</span> Report</b> <span class="muted small">a road hazard, with proof</span></header>
+<main>
+  <div class="kinds" id="kinds">
+    <button data-k="dark_vehicle">🚛 Truck parked without lights</button>
+    <button data-k="damaged_road">🕳 Pothole / broken road</button>
+    <button data-k="hump">〰 Unmarked speed breaker</button>
+    <button data-k="missing_sign">🚧 Missing sign or marking</button>
+    <button data-k="obstruction">⛔ Obstruction on road</button>
+    <button data-k="other">• Something else</button>
+  </div>
+  <video id="cam" playsinline muted hidden></video>
+  <img id="shot" hidden alt="your photo">
+  <div class="row"><button id="open">Open camera</button><button class="primary" id="take" disabled>Take photo</button></div>
+  <textarea id="note" maxlength="500" placeholder="What is it? (optional)"></textarea>
+  <button class="primary" id="send" disabled>Send report</button>
+  <div id="out"></div>
+  <div class="card small muted">Photos must be taken in this app, at the spot, now. The app adds your location and time and signs the photo on your phone, so it cannot be changed later. Your identity is a random key on this phone; nothing else is sent.</div>
+  <h4>Queued (offline)</h4><div id="queue" class="small muted">none</div>
+  <h4>My reports</h4><div id="mine" class="small"></div>
+</main>
+<script type="module" src="report.js"></script>
+</body>
+</html>

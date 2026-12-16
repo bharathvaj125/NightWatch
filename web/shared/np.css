@@ -1,0 +1,37 @@
+:root {
+  --bg: #0b0f14; --panel: #121821; --panel2: #18202b; --line: #243040; --text: #e6edf3; --muted: #8b98a8;
+  --pass: #3ccf6e; --warn: #f5a524; --fail: #f0484a; --accent: #4aa8ff; --demo: #b48cff;
+  --radius: 10px; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font-size: 14px; }
+a { color: var(--accent); }
+button, select, input, textarea {
+  font: inherit; color: var(--text); background: var(--panel2); border: 1px solid var(--line);
+  border-radius: 8px; padding: 7px 10px;
+}
+button { cursor: pointer; }
+button.primary { background: var(--accent); border-color: var(--accent); color: #061321; font-weight: 600; }
+button.ghost { background: transparent; }
+button:disabled { opacity: .5; cursor: default; }
+.row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.muted { color: var(--muted); }
+.small { font-size: 12px; }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px; }
+.pill { display: inline-block; padding: 2px 8px; border-radius: 99px; font-size: 11px; font-weight: 600;
+  background: var(--panel2); border: 1px solid var(--line); }
+.pill.PASS, .pill.green, .pill.closed { color: var(--pass); border-color: var(--pass); }
+.pill.WARN, .pill.amber, .pill.assigned, .pill.fix_reported, .pill.confirmed { color: var(--warn); border-color: var(--warn); }
+.pill.FAIL, .pill.red, .pill.open, .pill.reopened { color: var(--fail); border-color: var(--fail); }
+.demo-banner { background: #2a1f45; color: #e5d8ff; border-bottom: 1px solid var(--demo); padding: 5px 12px; font-size: 12px; }
+.kv { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; }
+.kv div:nth-child(odd) { color: var(--muted); }
+.check { display: flex; gap: 8px; padding: 3px 0; }
+.check .s { width: 46px; font-weight: 700; font-size: 11px; }
+.check .s.pass { color: var(--pass); } .check .s.warn { color: var(--warn); } .check .s.fail { color: var(--fail); }
+.check .s.skip { color: var(--muted); }
+img.evidence { max-width: 100%; border-radius: 8px; border: 1px solid var(--line); display: block; }
+.big { font-size: 64px; font-weight: 800; line-height: 1; }
+.spinner { display: inline-block; width: 14px; height: 14px; border: 2px solid var(--muted); border-top-color: transparent;
+  border-radius: 50%; animation: spin 1s linear infinite; vertical-align: middle; }
+@keyframes spin { to { transform: rotate(360deg); } }

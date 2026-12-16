@@ -1,0 +1,149 @@
+{
+ "generated": "2026-12-16 09:27",
+ "field_rear": null,
+ "synthetic_rear": {
+  "metrics": {
+   "n": 54,
+   "tp": 30,
+   "fn": 0,
+   "fp": 0,
+   "tn": 24,
+   "accuracy": 1.0,
+   "recall_noncompliant": 1.0,
+   "false_alarm_rate": 0.0
+  },
+  "median_ms": 596.5,
+  "failures": []
+ },
+ "synthetic_card": {
+  "rows": [
+   {
+    "share": 1.0,
+    "measured": 1.0,
+    "verdict": "GENUINE"
+   },
+   {
+    "share": 1.0,
+    "measured": 1.0,
+    "verdict": "GENUINE"
+   },
+   {
+    "share": 1.0,
+    "measured": 1.0,
+    "verdict": "GENUINE"
+   },
+   {
+    "share": 0.9,
+    "measured": 0.9,
+    "verdict": "GENUINE"
+   },
+   {
+    "share": 0.9,
+    "measured": 0.9,
+    "verdict": "GENUINE"
+   },
+   {
+    "share": 0.9,
+    "measured": 0.9,
+    "verdict": "GENUINE"
+   },
+   {
+    "share": 0.75,
+    "measured": 0.752,
+    "verdict": "GENUINE"
+   },
+   {
+    "share": 0.75,
+    "measured": 0.752,
+    "verdict": "GENUINE"
+   },
+   {
+    "share": 0.75,
+    "measured": 0.752,
+    "verdict": "GENUINE"
+   },
+   {
+    "share": 0.5,
+    "measured": 0.502,
+    "verdict": "DOUBTFUL"
+   },
+   {
+    "share": 0.5,
+    "measured": 0.502,
+    "verdict": "DOUBTFUL"
+   },
+   {
+    "share": 0.5,
+    "measured": 0.502,
+    "verdict": "DOUBTFUL"
+   },
+   {
+    "share": 0.35,
+    "measured": 0.352,
+    "verdict": "FAKE OR WORN"
+   },
+   {
+    "share": 0.35,
+    "measured": 0.352,
+    "verdict": "FAKE OR WORN"
+   },
+   {
+    "share": 0.35,
+    "measured": 0.352,
+    "verdict": "FAKE OR WORN"
+   },
+   {
+    "share": 0.2,
+    "measured": 0.202,
+    "verdict": "FAKE OR WORN"
+   },
+   {
+    "share": 0.2,
+    "measured": 0.202,
+    "verdict": "FAKE OR WORN"
+   },
+   {
+    "share": 0.2,
+    "measured": 0.202,
+    "verdict": "FAKE OR WORN"
+   },
+   {
+    "share": 0.12,
+    "measured": 0.122,
+    "verdict": "FAKE OR WORN"
+   },
+   {
+    "share": 0.12,
+    "measured": 0.122,
+    "verdict": "FAKE OR WORN"
+   },
+   {
+    "share": 0.12,
+    "measured": 0.122,
+    "verdict": "FAKE OR WORN"
+   },
+   {
+    "share": 0.0,
+    "measured": 0.0,
+    "verdict": "FAKE OR WORN"
+   },
+   {
+    "share": 0.0,
+    "measured": 0.0,
+    "verdict": "FAKE OR WORN"
+   },
+   {
+    "share": 0.0,
+    "measured": 0.0,
+    "verdict": "FAKE OR WORN"
+   }
+  ],
+  "mean_abs_error": 0.001
+ },
+ "synthetic_vibration": {
+  "hump_recall": 0.978,
+  "pothole_recall": 1.0,
+  "false_events_per_run": 0.0,
+  "runs": 15
+ }
+}

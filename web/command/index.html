@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NightProof Command</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+      integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
+<link rel="stylesheet" href="/shared/np.css">
+<link rel="stylesheet" href="command.css?v=3">
+</head>
+<body>
+<div id="demo" class="demo-banner" hidden>DEMO DATA: every row below was produced by running NightProof's pipelines on synthetic scenes and simulated drives. It is not a field measurement.</div>
+<header>
+  <div class="brand"><span class="logo">◐</span> <b id="brand">NightProof</b> <span class="muted">Command</span></div>
+  <div class="row">
+    <select id="route" title="Road"></select>
+    <select id="vehicle" title="Safe speed for">
+      <option value="goods">Goods vehicle</option><option value="bus">Bus</option><option value="car">Car</option>
+      <option value="motorcycle">Motorcycle</option><option value="three_wheeler">Three-wheeler</option>
+    </select>
+    <label class="row small"><input type="checkbox" id="night" checked> Night</label>
+    <label class="row small"><input type="checkbox" id="wet"> Rain</label>
+    <a href="/story/">Story</a>
+    <a href="/drive/" target="_blank">Drive app</a>
+    <a href="/report/" target="_blank">Report app</a>
+  </div>
+</header>
+<main>
+  <div id="map"></div>
+  <aside>
+    <nav id="tabs">
+      <button data-tab="queue" class="on">Action queue</button>
+      <button data-tab="stretch">Stretch</button>
+      <button data-tab="analyse">Analyse</button>
+      <button data-tab="copilot">Copilot</button>
+      <button data-tab="proof">Proof</button>
+    </nav>
+    <section id="pane"></section>
+  </aside>
+</main>
+<div id="legend" class="card small">
+  <div><span class="sw" style="background:var(--fail)"></span>safe speed &gt;10 below posted</div>
+  <div><span class="sw" style="background:var(--warn)"></span>below posted</div>
+  <div><span class="sw" style="background:var(--pass)"></span>at or above posted</div>
+</div>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+        integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+<script type="module" src="app.js?v=3"></script>
+</body>
+</html>

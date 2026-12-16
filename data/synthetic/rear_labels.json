@@ -1,0 +1,51 @@
+[
+ {
+  "case": "genuine",
+  "compliant": true,
+  "tape": "genuine",
+  "cover": 0.9,
+  "lamps": "both"
+ },
+ {
+  "case": "fake",
+  "compliant": false,
+  "tape": "fake",
+  "cover": 0.9,
+  "lamps": "both"
+ },
+ {
+  "case": "worn",
+  "compliant": false,
+  "tape": "worn",
+  "cover": 0.9,
+  "lamps": "both"
+ },
+ {
+  "case": "none",
+  "compliant": false,
+  "tape": "none",
+  "cover": 0.9,
+  "lamps": "both"
+ },
+ {
+  "case": "partial",
+  "compliant": false,
+  "tape": "genuine",
+  "cover": 0.4,
+  "lamps": "both"
+ },
+ {
+  "case": "one_lamp",
+  "compliant": true,
+  "tape": "genuine",
+  "cover": 0.9,
+  "lamps": "left"
+ },
+ {
+  "case": "painted",
+  "compliant": false,
+  "tape": "none",
+  "cover": 0.9,
+  "lamps": "both"
+ }
+]
