@@ -130,6 +130,11 @@ input[type=range]::-moz-range-thumb { width: 20px; height: 20px; border-radius: 
 }
 
 /* film */
+.film-main { margin: 0 0 22px; }
+.film-main video { width: 100%; border-radius: 16px; border: 1px solid var(--line); background: #000; display: block;
+  box-shadow: 0 30px 80px -30px rgba(0,0,0,.7); }
+.film-main figcaption { color: var(--muted); font-size: 13px; margin-top: 8px; }
+.film-main figcaption a { color: var(--amber, #fbbc04); }
 .films { display: grid; grid-template-columns: 1.3fr 1fr; gap: 22px; }
 .films figure { margin: 0; }
 .films video { width: 100%; border-radius: 14px; border: 1px solid var(--line); background: #000; display: block; }

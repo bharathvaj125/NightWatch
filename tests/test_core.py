@@ -108,6 +108,8 @@ def test_api_smoke(tmp_path, monkeypatch):
     assert c.get("/api/advice", params={"lat": lat, "lon": lon}).json()["on_route"]
     r = c.post("/api/copilot", data={"question": "Which dark trucks are stopped?"}).json()
     assert "No data" in r["answer"]
+    v = c.get("/api/version").json()
+    assert v["last_id"] == 0 and isinstance(v["version"], int)
 
 
 # ------------------------------------------------------------ real-world inputs

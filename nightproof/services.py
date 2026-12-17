@@ -101,8 +101,19 @@ def record_vibration(ledger, drive: dict, demo=False, source="vibration", night=
 CACHE_MAX = 60  # stretch lists kept in memory (Render's free plan has 512 MB)
 
 
+def _road_version(ledger, route_id):
+    """What the stretches of one road depend on: its open hazards and its measured speeds. A report on
+    one road then recomputes only that road, not the whole state (two indexed counts, well under 1 ms)."""
+    with ledger._lock:
+        c = ledger.conn
+        h = c.execute("SELECT COUNT(*), COALESCE(MAX(updated_at), 0), COALESCE(SUM(reports), 0) FROM hazards "
+                      "WHERE route_id=? AND status NOT IN ('closed','rejected')", (route_id,)).fetchone()
+        s = c.execute("SELECT COUNT(*), COALESCE(MAX(ts), 0) FROM speeds WHERE route_id=?", (route_id,)).fetchone()
+    return tuple(h) + tuple(s)
+
+
 def stretches(ledger, route_id, vehicle="car", night=True, wet=False, glare=False):
-    key = ("stretches", route_id, vehicle, bool(night), bool(wet), bool(glare), ledger.version)
+    key = ("stretches", route_id, vehicle, bool(night), bool(wet), bool(glare), _road_version(ledger, route_id))
     with ledger._lock:  # requests run on several threads
         hit = ledger.cache.get(key)
         if hit is not None:

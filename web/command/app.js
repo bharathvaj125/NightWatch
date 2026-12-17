@@ -4,7 +4,7 @@ import { ML, COLORS, BASEMAPS, FONT_BOLD, ll, fc, stretchFC, hazardFC, toneOf, i
 
 const S = { cfg: null, routes: [], route: null, hazards: [], stretches: [], network: { segments: [], roads: [] }, tab: "queue", chat: [], busy: false,
   base: savedBase("map"), heat: false, pins: true, km: true, threeD: false,
-  selH: null, selS: null, filter: "all", fitDone: true, profHover: null };
+  selH: null, selS: null, filter: "all", fitDone: true, profHover: null, acct: null, scope: "mine", ver: null, lastId: null, touring: false };
 const STATUS_TEXT = { open: "Open", confirmed: "Confirmed", assigned: "Assigned", fix_reported: "Fix reported", closed: "Verified fixed", reopened: "Reopened", rejected: "Rejected" };
 const SHORT = { dark_vehicle: "Dark trucks", hump: "Humps", pothole: "Potholes", surface: "Rough road", tape_fail: "Bad tape",
   obstruction: "Obstructions", missing_sign: "Signs", damaged_road: "Broken road", other: "Other" };
@@ -421,6 +421,10 @@ function goPlace(f) {
 
 // ================================================================= data
 async function init() {
+  const params = new URLSearchParams(location.search), autoTour = params.has("tour");
+  try { S.acct = ACCOUNTS.some((a) => a.id === localStorage.np_acct) ? localStorage.np_acct : null; } catch { S.acct = null; }
+  paintAccount(); wireChrome();
+  if (!S.acct && !autoTour && !params.get("route")) openWelcome();
   S.cfg = await api("/api/config");
   $("#brand").textContent = S.cfg.brand;
   document.title = `${S.cfg.brand} Command`;
@@ -441,13 +445,21 @@ async function init() {
     if (!HAD_HASH && !linked && S.routes.length) map.fitBounds(boundsOf(S.routes.flatMap((r) => r.line.map(ll))), { padding: 40, duration: 0 });
   }
   await refresh();
+  if (!$("#welcome").hidden) openWelcome(); // fill in each account's counts
+  if (autoTour) { history.replaceState(null, "", location.pathname); setTimeout(startTour, 1500); }
+  setInterval(poll, 5000);
 }
 
 async function refresh({ keepPane = false } = {}) {
   const v = { vehicle: $("#vehicle").value, night: $("#night").checked, wet: $("#wet").checked };
   const q = new URLSearchParams({ route: S.route, ...v });
-  [S.stretches, S.hazards, S.network] = await Promise.all([api("/api/stretches?" + q), api("/api/hazards?limit=2000"),
-    api("/api/network?" + new URLSearchParams(v))]);
+  let ver;
+  [S.stretches, S.hazards, S.network, ver] = await Promise.all([api("/api/stretches?" + q), api("/api/hazards?limit=2000"),
+    api("/api/network?" + new URLSearchParams(v)), api("/api/version").catch(() => null)]);
+  if (ver) S.ver = ver.version;
+  const maxId = S.hazards.reduce((m, h) => Math.max(m, h.id), 0);
+  if (S.lastId != null && maxId > S.lastId) announce(S.hazards.filter((h) => h.id > S.lastId));
+  S.lastId = maxId;
   if (M) {
     updateSources();
     if (!S.fitDone && S.stretches.length) {
@@ -479,7 +491,8 @@ function render() {
 
 // ================================================================= queue
 function renderQueue(p) {
-  const active = S.hazards.filter((h) => !["closed", "rejected"].includes(h.status));
+  const a = acct(), own = a && a.id !== "state", allActive = S.hazards.filter(isActive);
+  const active = own && S.scope === "mine" ? allActive.filter(a.mine) : allActive;
   const urgent = active.filter((h) => h.owner?.urgent);
   const kinds = {}; active.forEach((h) => (kinds[h.kind] = (kinds[h.kind] || 0) + 1));
   let list = S.filter === "all" ? active : S.filter === "urgent" ? urgent : active.filter((h) => h.kind === S.filter);
@@ -489,6 +502,8 @@ function renderQueue(p) {
   const net = S.network.roads.reduce((a, r) => ({ roads: a.roads + 1, km: a.km + r.km, red: a.red + r.red, stretches: a.stretches + r.stretches }),
     { roads: 0, km: 0, red: 0, stretches: 0 });
   p.innerHTML = `
+    ${own ? `<div class="scope"><button data-sc="mine" class="${S.scope === "mine" ? "on" : ""}"><i style="background:${a.color}">${a.ini}</i>My queue <b>${allActive.filter(a.mine).length}</b></button>
+      <button data-sc="all" class="${S.scope === "all" ? "on" : ""}">All Tamil Nadu <b>${allActive.length}</b></button></div>` : ""}
     <div class="kpis">
       <div class="card kpi ${urgent.length ? "hot" : ""}"><div class="stat">${urgent.length}</div><div class="muted small">urgent now</div></div>
       <div class="card kpi"><div class="stat">${active.filter((h) => h.kind === "dark_vehicle").length}</div><div class="muted small">dark trucks open</div></div>
@@ -506,6 +521,7 @@ function renderQueue(p) {
         <div class="bar" style="width:${((h.priority / maxP) * 100).toFixed(0)}%"></div>
       </div>`).join("") || `<div class="muted">Nothing open in this filter.</div>`}</div>`;
   p.querySelectorAll(".chip").forEach((c) => (c.onclick = () => { S.filter = c.dataset.f; renderQueue(p); }));
+  p.querySelectorAll("[data-sc]").forEach((c) => (c.onclick = () => { S.scope = c.dataset.sc; S.filter = "all"; renderQueue(p); }));
   p.querySelectorAll(".item").forEach((el) => {
     const h = S.hazards.find((x) => x.id === +el.dataset.id);
     el.onclick = () => showHazard(h.id);
@@ -534,7 +550,7 @@ async function showHazard(id) {
   p.innerHTML = `
     <div class="row"><button class="ghost" id="back">← Queue</button><span class="muted small">Esc</span></div>
     <div class="card hero"><div class="ic ${tone}">${KIND_ICON[h.kind] || "•"}</div>
-      <div><h3>H${h.id} ${esc(h.title)}</h3><div class="row"><span class="pill ${h.status}">${STATUS_TEXT[h.status] || h.status}</span>${h.owner?.urgent && h.status !== "closed" ? '<span class="pill FAIL">urgent</span>' : ""}<span class="small muted">priority ${h.priority}</span></div></div></div>
+      <div><h3>H${h.id} ${esc(h.title)}</h3><div class="row"><span class="pill ${h.status}">${STATUS_TEXT[h.status] || h.status}</span>${h.owner?.urgent && h.status !== "closed" ? '<span class="pill FAIL">urgent</span>' : ""}${acct() && acct().id !== "state" && acct().mine(h) ? '<span class="pill mine">your queue</span>' : ""}<span class="small muted">priority ${h.priority}</span></div></div></div>
     <div class="card"><div class="track"><span class="bar" style="width:${step * 25}%"></span>
       ${["Reported", "Assigned", "Fix reported", "Verified fixed"].map((t, i) => `<div class="${i <= step ? "done" : ""}"><i>${i <= step ? "✓" : i + 1}</i>${t}</div>`).join("")}</div></div>
     <div class="links-row">
@@ -565,7 +581,7 @@ async function showHazard(id) {
   $("#back").onclick = () => { S.selH = null; selFilters(); setTab("queue"); };
   $("#copy").onclick = () => { navigator.clipboard?.writeText(h.draft); toast("Notice copied", "ok"); };
   p.querySelectorAll("[data-s]").forEach((b) => (b.onclick = async () => {
-    try { await api(`/api/hazards/${id}/status`, { method: "POST", body: form({ status: b.dataset.s, actor: "officer" }) }); toast(`H${id}: ${STATUS_TEXT[b.dataset.s]}`, "ok"); await refresh(); showHazard(id); }
+    try { await api(`/api/hazards/${id}/status`, { method: "POST", body: form({ status: b.dataset.s, actor: actorName() }) }); toast(`H${id}: ${STATUS_TEXT[b.dataset.s]}`, "ok"); await refresh(); showHazard(id); }
     catch (e) { toast(e.message, "err"); }
   }));
   const vx = () => {
@@ -759,5 +775,239 @@ function countUp(el) {
   requestAnimationFrame(tick);
 }
 new MutationObserver(() => $("#pane").querySelectorAll(".stat, .sign, .big").forEach(countUp)).observe($("#pane"), { childList: true, subtree: true });
+
+// ================================================================= demo accounts
+// One click, no password: each account is a real owner type from the routing rules, so the queue,
+// the counts and the names on every action match what that office would see.
+const ACCOUNTS = [
+  { id: "state", name: "Road Safety Cell", org: "Tamil Nadu · every road", ini: "TN", color: "#1a73e8",
+    blurb: "The state view: every owner, every road.", mine: () => true },
+  { id: "nhai-vellore", name: "NHAI PIU Vellore", org: "NH-48 Chennai – Krishnagiri", ini: "NV", color: "#188038", route: "tn-chennai-krishnagiri",
+    blurb: "Highway owner: assign, fix, then prove it.", mine: (h) => /Vellore/.test(h.owner?.primary || "") },
+  { id: "patrol", name: "TN Highway Patrol", org: "Night patrol · all highways", ini: "HP", color: "#d93025",
+    blurb: "Dark stopped trucks and obstructions, right now.", mine: (h) => !!h.owner?.urgent || ["dark_vehicle", "obstruction"].includes(h.kind) },
+  { id: "pmgsy", name: "TN Rural Development", org: "PMGSY village roads", ini: "RD", color: "#e37400", route: "tn-rural-krishnagiri",
+    blurb: "Humps and potholes on village roads.", mine: (h) => /Rural Development/.test(h.owner?.primary || "") },
+  { id: "rto", name: "RTO Enforcement", org: "TN Transport Department", ini: "RT", color: "#7b3fe4",
+    blurb: "Trucks running with fake or faded tape.", mine: (h) => /Regional Transport/.test(h.owner?.primary || "") || h.kind === "tape_fail" },
+];
+function isActive(h) { return !["closed", "rejected"].includes(h.status); }
+function acct() { return ACCOUNTS.find((a) => a.id === S.acct) || null; }
+function actorName() { const a = acct(); return a ? `${a.name} (demo)` : "officer"; }
+function stateBounds() { return boundsOf(S.routes.flatMap((r) => r.line.map(ll))); }
+
+function paintAccount() {
+  const a = acct();
+  $("#acct").innerHTML = a ? `<i style="background:${a.color}">${a.ini}</i><span>${esc(a.name)}</span><small>▾</small>`
+    : `<i class="guest">👤</i><span>Sign in</span>`;
+  $("#acct").title = a ? `${a.name} (demo account). Click to switch.` : "Pick a demo account";
+}
+
+function setAccount(id) {
+  S.acct = id; S.scope = "mine"; S.filter = "all"; S.selH = null;
+  try { localStorage.np_acct = id; } catch { /* private window */ }
+  paintAccount(); selFilters?.();
+  const a = acct();
+  if (a.route && a.route !== S.route) selectRoute(a.route);
+  else if (a.route) { S.fitDone = false; refresh(); }
+  else { if (M) map.fitBounds(stateBounds(), { padding: padding(), duration: 1400 }); setTab("queue"); }
+  toast(`Signed in as ${a.name} · demo account`, "ok");
+}
+
+function openWelcome() {
+  const w = $("#welcome"), act = S.hazards.filter(isActive);
+  $("#wl-grid").innerHTML = ACCOUNTS.map((a, i) => {
+    const mine = act.filter(a.mine), urg = mine.filter((h) => h.owner?.urgent).length;
+    return `<button class="wl-acct ${S.acct === a.id ? "cur" : ""}" data-id="${a.id}" style="--c:${a.color};animation-delay:${120 + i * 70}ms">
+      <i>${a.ini}</i><span class="tx"><b>${esc(a.name)}</b><span class="o">${esc(a.org)}</span><span class="d">${esc(a.blurb)}</span></span>
+      <em>${S.hazards.length ? `<b>${mine.length}</b> open${urg ? ` · <u>${urg} urgent</u>` : ""}` : '<span class="spinner"></span>'}</em></button>`;
+  }).join("");
+  $("#wl-grid").querySelectorAll(".wl-acct").forEach((b) => (b.onclick = () => { closeWelcome(); setAccount(b.dataset.id); }));
+  if (w.hidden) { w.hidden = false; requestAnimationFrame(() => w.classList.add("on")); }
+}
+function closeWelcome() { const w = $("#welcome"); if (w.hidden) return; w.classList.remove("on"); setTimeout(() => (w.hidden = true), 300); }
+
+function wireChrome() {
+  $("#acct").onclick = openWelcome;
+  $("#demo-btn").onclick = () => startTour();
+  $("#phone-btn").onclick = (e) => { e.stopPropagation(); phonePop(); };
+  $("#wl-tour").onclick = () => { closeWelcome(); startTour(); };
+  $("#wl-skip").onclick = () => { closeWelcome(); if (!S.acct) setAccount("state"); };
+  $("#welcome").addEventListener("click", (e) => { if (e.target.id === "welcome" && S.acct) closeWelcome(); });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && !$("#welcome").hidden && S.acct) closeWelcome();
+    if (!S.touring || /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName)) return;
+    if (e.key === "Escape") endTour();
+    if (e.key === "ArrowRight") goStep(T.i + 1);
+    if (e.key === "ArrowLeft") goStep(Math.max(0, T.i - 1));
+    if (e.key === " ") { e.preventDefault(); pauseTour(); }
+  });
+  document.addEventListener("click", (e) => { const pp = $("#phone-pop"); if (pp && !pp.contains(e.target)) pp.remove(); });
+}
+
+// ================================================================= live updates
+// Every 5 s Command asks for the ledger's change marker; when it moves (a phone report, another office
+// closing an item) the map and queue refresh and new reports pop in with a ping on the map.
+async function poll() {
+  if (document.hidden || S.touring || S.busy || S.ver == null || S.polling) return;
+  S.polling = true;
+  try {
+    const v = await api("/api/version");
+    if (v.version !== S.ver) await refresh({ keepPane: S.tab !== "queue" || S.selH != null });
+  } catch { /* offline for a moment */ }
+  S.polling = false;
+}
+function announce(list) {
+  list.slice(-3).forEach((h, i) => setTimeout(() => {
+    const el = document.createElement("div"); el.className = "live-card";
+    el.innerHTML = `<span class="lv">LIVE</span><div class="lt"><b>New report · H${h.id} ${esc(h.title)}</b>
+      <span>${h.chainage_m != null ? `${esc(roadName(h.route_id))} km ${(h.chainage_m / 1000).toFixed(1)} · ` : ""}${esc(h.owner?.primary || "")}</span></div><button>View</button>`;
+    el.querySelector("button").onclick = () => { el.remove(); showHazard(h.id); };
+    $("#live-stack").append(el);
+    setTimeout(() => { el.classList.add("out"); setTimeout(() => el.remove(), 400); }, 10000);
+    if (M && h.lat != null) {
+      const d = document.createElement("div"); d.className = "live-ping"; d.innerHTML = "<i></i><i></i>";
+      const mk = new ML.Marker({ element: d }).setLngLat([h.lon, h.lat]).addTo(map);
+      setTimeout(() => mk.remove(), 10000);
+    }
+  }, i * 700));
+}
+
+// ================================================================= try it on a phone (QR codes)
+const QR_JS = "https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js";
+const loadQR = () => new Promise((ok, no) => {
+  if (window.qrcode) return ok();
+  const t = document.createElement("script"); t.src = QR_JS; t.crossOrigin = "anonymous";
+  t.integrity = "sha384-8FWZA6BGMXhsfO+BLtrJK0We6gg5o1JyO8xQm6peWDEUs17ACA5ziE/NIAkl9z2k"; t.onload = ok; t.onerror = no; document.head.append(t);
+});
+async function phonePop() {
+  if ($("#phone-pop")) return $("#phone-pop").remove();
+  const pop = document.createElement("div"); pop.id = "phone-pop"; pop.className = "np-chrome";
+  let qr = () => "";
+  try { await loadQR(); qr = (path) => { const q = window.qrcode(0, "M"); q.addData(location.origin + path); q.make(); return q.createSvgTag(4, 2); }; } catch { /* links still work */ }
+  pop.innerHTML = `<div class="pp-t">Try it on a phone</div>
+    <div class="pp-g">
+      <a href="/report/" target="_blank" rel="noopener"><span class="qr">${qr("/report/")}</span><b>📍 Report</b><span>Send a hazard with a photo. Watch it land on this map within seconds.</span></a>
+      <a href="/drive/" target="_blank" rel="noopener"><span class="qr">${qr("/drive/")}</span><b>🚛 Drive</b><span>Spoken alerts and the safe speed for the stretch ahead.</span></a>
+    </div><div class="pp-s">Scan with the phone camera. Both work offline after the first visit.</div>`;
+  pop.addEventListener("click", (e) => e.stopPropagation());
+  document.body.append(pop);
+}
+
+// ================================================================= guided demo
+// A self-running, 75-second walk through the real app (no data is changed). Space pauses, arrows step, Esc exits.
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const T = { i: 0, steps: [], tok: 0, timer: null, paused: false, cur: null };
+function hl(sel) {
+  document.querySelectorAll(".tour-hl").forEach((e) => e.classList.remove("tour-hl"));
+  const el = sel && document.querySelector(sel);
+  if (el) { el.classList.add("tour-hl"); if ($("#pane").contains(el)) el.scrollIntoView({ block: "center", behavior: "smooth" }); }
+}
+async function typeAsk(q) {
+  const inp = $("#q"); if (!inp) return;
+  inp.value = ""; inp.focus();
+  for (const ch of q) { inp.value += ch; await sleep(32); }
+  $("#ask").click();
+  for (let k = 0; k < 40 && S.busy; k++) await sleep(150);
+}
+function tourSteps() {
+  const act = S.hazards.filter(isActive);
+  const dark = act.filter((h) => h.kind === "dark_vehicle").sort((a, b) => b.priority - a.priority)[0] || act[0];
+  const redSum = () => S.network.roads.reduce((a, r) => a + r.red, 0);
+  const km = Math.round(S.network.roads.reduce((a, r) => a + r.km, 0)).toLocaleString("en-IN");
+  let dry = 0;
+  return [
+    { t: "Tamil Nadu, tonight", ms: 7000, hl: "#legend",
+      d: `${S.routes.length} roads, ${km} km, cut into 200 m stretches. Each one is coloured by the safe night speed for a loaded truck: green is fine at the limit, red is more than 10 km/h below it.`,
+      run: async () => { S.selH = null; S.filter = "all"; S.scope = "all"; setTab("queue"); if (M) map.fitBounds(stateBounds(), { padding: padding(), duration: 1800 }); await sleep(900); } },
+    { t: "One queue for every owner", ms: 6500, hl: "#pane .kpis",
+      d: `${act.length} open hazards from four sensors anyone already has, ranked by severity × speed² × number of reports. Urgent patrol items always go first.` },
+    { t: "A dark truck, seen by a patrol dashcam", ms: 7000, hl: "#pane .hero",
+      d: "A truck stopped on the highway with no working tape: the dashcam pipeline flags it and it is on the map within seconds, marked urgent.",
+      run: async () => { await showHazard(dark.id); await sleep(2200); } },
+    { t: "Evidence, not opinions", ms: 6500, hl: "#pane img.evidence",
+      d: "The frame, the measurement and every check, signed and timestamped. Nobody has to take anyone's word for it." },
+    { t: "Routed to the right owner", ms: 6500, hl: "#pane .kv",
+      d: "The routing rules pick the office that owns this kilometre, copy the Highway Patrol, and draft the notice. No phone tag." },
+    { t: "A safe speed for every 200 m", ms: 7500, hl: "#profile",
+      d: "Curves, sight distance at night and measured hazards set a safe speed for each stretch. The chart puts it against the posted limit and real night speeds.",
+      run: async () => { S.selH = null; selFilters(); setTab("stretch"); if (M && S.stretches.length) map.fitBounds(boundsOf(S.stretches.flatMap((s) => s.line.map(ll))), { padding: padding(), duration: 1600 }); await sleep(1200); } },
+    { t: "Then it rains", ms: 7000, hl: "#wet-sw",
+      d: () => `Wet road, less grip, longer stopping: red stretches across the state go from ${dry} to ${redSum()}. Every speed updates at once.`,
+      run: async () => { dry = redSum(); $("#wet").checked = true; await refresh({ keepPane: true }); if (S.tab === "stretch") render(); if (M) map.fitBounds(stateBounds(), { padding: padding(), duration: 1600 }); await sleep(800); },
+      done: async () => { $("#wet").checked = false; await refresh({ keepPane: true }); } },
+    { t: "The night shift", ms: 6000, hl: null,
+      d: "Switch the map to Night and the whole screen follows: easier on the eyes in a control room at 2 am.",
+      run: async () => { T.base = S.base; if (M) setBase("night"); await sleep(900); },
+      done: async () => { if (M && T.base && S.base !== T.base) setBase(T.base); } },
+    { t: "Proof, not promises", ms: 7000, hl: "#pane .grid2",
+      d: "An item closes only when a fresh measurement passes: a new photo, a patrol pass or a smoother drive. Here is what changed on this road.",
+      run: async () => { setTab("proof"); for (let k = 0; k < 20 && !$("#pane .grid2"); k++) await sleep(150); } },
+    { t: "Ask in English, Tamil or Hindi", ms: 8000, hl: "#chat",
+      d: "The copilot answers only from the ledger and the rules, and cites them.",
+      run: async () => { setTab("copilot"); await sleep(400); await typeAsk("Which dark trucks are stopped tonight?"); } },
+    { t: "That's NightProof", ms: 0, hl: null, final: true,
+      d: "Find it, fix it, prove it. Explore on your own, or press 📱 Phone to try the Drive and Report apps.",
+      run: async () => { setTab("queue"); if (M) map.fitBounds(stateBounds(), { padding: padding(), duration: 1800 }); } },
+  ];
+}
+async function startTour() {
+  closeWelcome(); $("#phone-pop")?.remove();
+  if (S.touring) return goStep(0);
+  if (!S.hazards.length) { toast("Still loading the map data…"); return; }
+  S.touring = true; T.steps = tourSteps(); T.cur = null; T.paused = false;
+  // Warm the rain view on the server now, so the rain step does not wait for it.
+  const wet = { vehicle: $("#vehicle").value, night: $("#night").checked, wet: true };
+  api("/api/network?" + new URLSearchParams(wet)).catch(() => {});
+  document.body.classList.add("touring");
+  $("#tour").hidden = false; requestAnimationFrame(() => $("#tour").classList.add("on"));
+  await goStep(0);
+}
+async function goStep(i) {
+  if (!S.touring) return;
+  clearTimeout(T.timer);
+  if (i >= T.steps.length) return endTour();
+  const tok = ++T.tok;
+  if (T.cur?.done && T.cur !== T.steps[i]) { const d = T.cur.done; T.cur = null; await d(); }
+  T.i = i; const s = (T.cur = T.steps[i]);
+  $("#tr-n").textContent = `${i + 1} / ${T.steps.length}`;
+  $("#tr-t").textContent = s.t;
+  $("#tr-d").textContent = typeof s.d === "function" ? "…" : s.d;
+  $("#tr-final").hidden = !s.final;
+  $("#tr-pause").hidden = !!s.final; $("#tr-next").hidden = !!s.final;
+  $("#tour").classList.remove("swap"); void $("#tour").offsetWidth; $("#tour").classList.add("swap");
+  const bar = $("#tr-bar"); bar.style.transition = "none"; bar.style.width = "0";
+  hl(null);
+  try { await s.run?.(); } catch (e) { console.warn("tour step", e); }
+  if (tok !== T.tok || !S.touring) return;
+  if (typeof s.d === "function") $("#tr-d").textContent = s.d();
+  hl(s.hl);
+  if (!s.final) arm(s.ms);
+}
+function arm(ms) {
+  const bar = $("#tr-bar");
+  requestAnimationFrame(() => { bar.style.transition = `width ${ms}ms linear`; bar.style.width = "100%"; });
+  T.timer = setTimeout(() => goStep(T.i + 1), ms);
+  T.paused = false; $("#tr-pause").textContent = "❚❚";
+}
+function pauseTour() {
+  if (!S.touring || T.cur?.final) return;
+  if (T.paused) return arm(T.cur.ms);
+  clearTimeout(T.timer); T.paused = true; $("#tr-pause").textContent = "▶";
+  const bar = $("#tr-bar"), w = getComputedStyle(bar).width; bar.style.transition = "none"; bar.style.width = w;
+}
+async function endTour() {
+  clearTimeout(T.timer); T.tok++;
+  if (T.cur?.done) { const d = T.cur.done; T.cur = null; await d(); }
+  S.touring = false; hl(null); document.body.classList.remove("touring");
+  $("#tour").classList.remove("on"); setTimeout(() => ($("#tour").hidden = true), 300);
+  if (!S.acct) setAccount("state");
+}
+$("#tr-next").onclick = () => goStep(T.i + 1);
+$("#tr-prev").onclick = () => goStep(Math.max(0, T.i - 1));
+$("#tr-pause").onclick = pauseTour;
+$("#tr-exit").onclick = endTour;
+$("#tr-explore").onclick = endTour;
+$("#tr-again").onclick = () => goStep(0);
 
 init().catch((e) => { $("#pane").textContent = "Could not load: " + e.message; });

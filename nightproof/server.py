@@ -48,10 +48,11 @@ def create_app(db_path=None, seed: bool | None = None) -> FastAPI:
         from .demo import seed_demo
         seed_demo(ledger)
     if ledger.routes() and os.environ.get("NIGHTPROOF_WARM", "1") == "1":
-        # Build the state-wide network views in the background (goods: Command's default, car: Drive's),
-        # so the first visitor gets them at once.
+        # Build the state-wide network views in the background (goods: Command's default, car: Drive's,
+        # goods in rain: the guided demo), so the first visitor gets them at once.
         import threading
-        threading.Thread(target=lambda: [services.network(ledger, v) for v in ("goods", "car")], daemon=True).start()
+        threading.Thread(target=lambda: [services.network(ledger, v, wet=w) for v, w in (("goods", False), ("car", False), ("goods", True))],
+                         daemon=True).start()
 
     async def read(f: UploadFile | None):
         if f is None:
@@ -76,6 +77,13 @@ def create_app(db_path=None, seed: bool | None = None) -> FastAPI:
     @app.get("/api/stats")
     def stats():
         return ledger.stats()
+
+    @app.get("/api/version")
+    def version():
+        # Cheap change marker: Command polls it to show new reports within seconds.
+        with ledger._lock:
+            last = ledger.conn.execute("SELECT COALESCE(MAX(id), 0) FROM hazards").fetchone()[0]
+        return {"version": ledger.version, "last_id": last}
 
     @app.get("/api/routes")
     def routes():

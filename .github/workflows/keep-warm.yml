@@ -1,0 +1,21 @@
+# Keeps the free Render instance awake while judges may visit, so nobody waits ~60 s for a cold start.
+# Indian daytime only (07:30 to 23:30 IST) and only until the end of January 2027: Render's free plan has
+# 750 instance hours a month shared by every free service on the account.
+name: keep-warm
+on:
+  schedule:
+    - cron: "*/10 2-17 * * *"
+  workflow_dispatch:
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Ping the live site
+        run: |
+          if [ "$(date -u +%Y%m%d)" -gt 20270131 ]; then echo "past the judging window, skipping"; exit 0; fi
+          for i in 1 2 3; do
+            code=$(curl -s -o /dev/null -w "%{http_code}" -m 90 https://nightproof.onrender.com/api/config) && echo "HTTP $code" && [ "$code" = "200" ] && exit 0
+            sleep 20
+          done
+          echo "site did not answer 200"

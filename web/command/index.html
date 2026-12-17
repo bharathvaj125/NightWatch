@@ -11,7 +11,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap">
 <link rel="stylesheet" href="/shared/np.css?v=8">
-<link rel="stylesheet" href="command.css?v=7">
+<link rel="stylesheet" href="command.css?v=8">
 </head>
 <body class="cmd">
 <div id="demo" class="demo-banner" hidden>DEMO DATA: every row below was produced by running NightProof's pipelines on synthetic scenes and simulated drives. It is not a field measurement.</div>
@@ -24,13 +24,19 @@
       <option value="motorcycle">🏍 Motorcycle</option><option value="three_wheeler">🛺 Three-wheeler</option>
     </select>
     <label class="switch"><input type="checkbox" id="night" checked><span>🌙 Night</span></label>
-    <label class="switch"><input type="checkbox" id="wet"><span>🌧 Rain</span></label>
+    <label class="switch" id="wet-sw"><input type="checkbox" id="wet"><span>🌧 Rain</span></label>
   </div>
   <nav class="links">
     <a href="/story/">Story</a>
     <a href="/drive/" target="_blank">Drive app ↗</a>
     <a href="/report/" target="_blank">Report app ↗</a>
   </nav>
+  <div class="hright">
+    <span id="live-dot" title="Live: new reports and status changes appear within seconds">Live</span>
+    <button id="demo-btn" class="hbtn" title="A 75-second guided demo of the real app">▶ Demo</button>
+    <button id="phone-btn" class="hbtn" title="Open the Drive and Report apps on a phone">📱 Phone</button>
+    <button id="acct" class="acct"></button>
+  </div>
 </header>
 <main>
   <div id="mapwrap" class="with-profile">
@@ -43,6 +49,14 @@
       <div id="q-results" hidden></div>
     </div>
     <div id="legend" class="np-chrome" aria-label="Map legend"><b>Safe speed at night</b><span>OK<span class="ramp"><i style="background:#34a853"></i><i style="background:#f57c00"></i><i style="background:#ea4335"></i></span>unsafe</span><span class="hz"><i></i>open hazard</span></div>
+    <div id="live-stack"></div>
+    <div id="tour" hidden role="dialog" aria-label="Guided demo">
+      <div class="tr-top"><span class="tr-badge">▶ Guided demo</span><span id="tr-n"></span>
+        <span class="tr-btns"><button id="tr-prev" title="Back (←)">‹</button><button id="tr-pause" title="Pause (space)">❚❚</button><button id="tr-next" title="Next (→)">›</button><button id="tr-exit" title="Exit (Esc)">✕</button></span></div>
+      <h3 id="tr-t"></h3><p id="tr-d"></p>
+      <div id="tr-final" class="row" hidden><button class="primary" id="tr-explore">Explore on my own</button><button id="tr-again">↺ Replay</button></div>
+      <div class="tr-bar"><i id="tr-bar"></i></div>
+    </div>
     <div id="hint" class="small np-chrome">Right-click the map: safe speed at any point</div>
     <div id="profile">
       <div class="phead">
@@ -64,8 +78,20 @@
     <section id="pane"><div class="skel"></div><div class="skel"></div><div class="skel"></div></section>
   </aside>
 </main>
+<div id="welcome" hidden>
+  <div class="wl-card" role="dialog" aria-labelledby="wl-h">
+    <div class="wl-brand"><span class="logo">◐</span> <b>NightProof</b> <span>Command</span><em>Tamil Nadu pilot</em></div>
+    <h1 id="wl-h">Who's on duty tonight?</h1>
+    <p>Pick a demo account to open your own queue. No password: this server holds synthetic demo data, and every action is logged under the account's name.</p>
+    <div class="wl-grid" id="wl-grid"></div>
+    <div class="wl-foot">
+      <button class="primary" id="wl-tour">▶ Watch the 75-second demo</button>
+      <button class="ghost" id="wl-skip">Just explore the state view →</button>
+    </div>
+  </div>
+</div>
 <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"
         integrity="sha384-SYKAG6cglRMN0RVvhNeBY0r3FYKNOJtznwA0v7B5Vp9tr31xAHsZC0DqkQ/pZDmj" crossorigin="anonymous"></script>
-<script type="module" src="app.js?v=8"></script>
+<script type="module" src="app.js?v=9"></script>
 </body>
 </html>
