@@ -413,7 +413,7 @@ def s_map(t, dur, data):
     red_a = sum(s["status"] == "red" for s in today)
     red_b = sum(s["status"] == "red" for s in fixed)
     x = W * 0.68
-    fr.text((x, 110), "NH-48, Chennai to Krishnagiri", (34, "bold"), TEXT, ease(seg(t, 0, .6)))
+    fr.text((x, 110), "NH-48, Tamil Nadu", (34, "bold"), TEXT, ease(seg(t, 0, .6)))
     fr.text((x, 158), "Safe speed for a loaded truck at night,", (20, "regular"), MUTED, ease(seg(t, .2, .8)))
     fr.text((x, 184), "every 200 m, from the ledger's evidence.", (20, "regular"), MUTED, ease(seg(t, .2, .8)))
     shown = red_a + (red_b - red_a) * morph

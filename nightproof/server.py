@@ -48,9 +48,10 @@ def create_app(db_path=None, seed: bool | None = None) -> FastAPI:
         from .demo import seed_demo
         seed_demo(ledger)
     if ledger.routes() and os.environ.get("NIGHTPROOF_WARM", "1") == "1":
-        # Build the state-wide network view once in the background, so the first visitor gets it at once.
+        # Build the state-wide network views in the background (goods: Command's default, car: Drive's),
+        # so the first visitor gets them at once.
         import threading
-        threading.Thread(target=lambda: services.network(ledger), daemon=True).start()
+        threading.Thread(target=lambda: [services.network(ledger, v) for v in ("goods", "car")], daemon=True).start()
 
     async def read(f: UploadFile | None):
         if f is None:
