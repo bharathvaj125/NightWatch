@@ -469,4 +469,106 @@ const sim = { running: false, z: 260, v: 80, v0: 80, travel: 0, t: 0, phase: "id
   }
   live();
 }
+// ------------------------------------------------------------------ the state, live (lazy: MapLibre loads only near this section)
+{
+  const box = $("#state");
+  const ML_JS = "https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js";
+  const ML_CSS = "https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css";
+  const loadCss = () => new Promise((ok) => { const l = document.createElement("link"); l.rel = "stylesheet"; l.href = ML_CSS;
+    l.integrity = "sha384-MinO0mNliZ3vwppuPOUnGa+iq619pfMhLVUXfC4LHwSCvF9H+6P/KO4Q7qBOYV5V"; l.crossOrigin = "anonymous"; l.onload = l.onerror = ok; document.head.append(l); });
+  const loadJs = () => new Promise((ok, no) => { if (window.maplibregl) return ok(); const t = document.createElement("script"); t.src = ML_JS;
+    t.integrity = "sha384-SYKAG6cglRMN0RVvhNeBY0r3FYKNOJtznwA0v7B5Vp9tr31xAHsZC0DqkQ/pZDmj"; t.crossOrigin = "anonymous"; t.onload = ok; t.onerror = no; document.head.append(t); });
+  const count = (el, to, fmt = (v) => Math.round(v).toLocaleString("en-IN")) => {
+    const t0 = performance.now();
+    const run = (now) => { const k = clamp((now - t0) / 1500, 0, 1); el.textContent = fmt(to * (1 - Math.pow(1 - k, 3))); if (k < 1) requestAnimationFrame(run); };
+    requestAnimationFrame(run);
+  };
+
+  async function start() {
+    const j = (u) => fetch(u).then((r) => { if (!r.ok) throw new Error(u); return r.json(); });
+    const dataP = Promise.all([j("/api/network?vehicle=goods"), j("/api/hazards")]);
+    try { await Promise.all([loadCss(), loadJs()]); } catch { $("#stateLoad").textContent = "The map library could not load (offline?)."; }
+    const [net, hz] = await dataP;
+    const open = hz.filter((h) => !["closed", "rejected"].includes(h.status) && h.lat != null);
+
+    // tiles + road list
+    const roads = [...net.roads].sort((a, b) => b.red - a.red);
+    const tiles = { roads: roads.length, km: roads.reduce((a, r) => a + r.km, 0), red: roads.reduce((a, r) => a + r.red, 0), open: open.length };
+    const go = () => Object.entries(tiles).forEach(([k, v]) => count(box.querySelector(`[data-s="${k}"]`), v));
+    new IntersectionObserver(([e], o) => { if (e.isIntersecting) { go(); o.disconnect(); } }, { threshold: 0.3 }).observe($(".tiles"));
+    $("#roadList").innerHTML = roads.map((r) => {
+      const red = (r.red / r.stretches) * 100, amb = (r.amber / r.stretches) * 100;
+      return `<button class="road" data-id="${r.id}"><b title="${r.name}">${r.name}</b><span class="n">${Math.round(r.km)} km · <em>${r.red}</em> red</span>
+        <span class="mix"><i style="width:${(100 - red - amb).toFixed(1)}%;background:#34a853"></i><i style="width:${amb.toFixed(1)}%;background:#f57c00"></i><i style="width:${red.toFixed(1)}%;background:#ea4335"></i></span></button>`;
+    }).join("");
+
+    if (!window.maplibregl) return;
+    const M = await import("/shared/map.js?v=7");
+    const map = new M.ML.Map({ container: "stateMap", style: M.BASEMAPS.night.style, bounds: [[76.1, 7.9], [80.5, 13.7]],
+      fitBoundsOptions: { padding: 30 }, attributionControl: { compact: true }, cooperativeGestures: true, dragRotate: false, pitchWithRotate: false });
+    map.addControl(new M.ML.NavigationControl({ showCompass: false }), "top-right");
+    window.npStateMap = map;
+    const segs = M.fc(net.segments.map((g) => ({ type: "Feature", properties: { route: g.route_id, status: g.status },
+      geometry: { type: "LineString", coordinates: g.line.map(M.ll) } })));
+    const dots = M.fc(open.map((h) => ({ type: "Feature", properties: { id: h.id, t: h.title, urgent: h.owner?.urgent ? 1 : 0 },
+      geometry: { type: "Point", coordinates: [h.lon, h.lat] } })));
+    const col = ["match", ["get", "status"], "red", M.COLORS.red, "amber", M.COLORS.amber, "green", M.COLORS.green, M.COLORS.grey];
+    const byRoute = Object.fromEntries(net.roads.map((r) => [r.id, r]));
+    const lineBounds = (id) => { const c = net.segments.filter((g) => g.route_id === id).flatMap((g) => g.line.map(M.ll)); return M.boundsOf(c); };
+
+    map.on("load", () => {
+      const before = M.labelAnchor ? M.labelAnchor(map) : undefined;
+      map.addSource("net", { type: "geojson", data: segs });
+      map.addSource("hz", { type: "geojson", data: dots });
+      map.addLayer({ id: "net-glow", type: "line", source: "net", layout: { "line-cap": "round", "line-join": "round" },
+        paint: { "line-color": col, "line-width": ["interpolate", ["linear"], ["zoom"], 6, 7, 11, 16], "line-blur": 6,
+          "line-opacity": ["match", ["get", "status"], "red", 0.75, "amber", 0.45, 0.22] } }, before);
+      map.addLayer({ id: "net-hi", type: "line", source: "net", filter: ["==", ["get", "route"], ""], layout: { "line-cap": "round", "line-join": "round" },
+        paint: { "line-color": "#ffffff", "line-width": ["interpolate", ["linear"], ["zoom"], 6, 6, 11, 12], "line-opacity": 0.9 } }, before);
+      map.addLayer({ id: "net-line", type: "line", source: "net", layout: { "line-cap": "round", "line-join": "round" },
+        paint: { "line-color": col, "line-width": ["interpolate", ["linear"], ["zoom"], 6, 2.4, 11, 6] } }, before);
+      map.addLayer({ id: "hz-ring", type: "circle", source: "hz", filter: ["==", ["get", "urgent"], 1],
+        paint: { "circle-color": "transparent", "circle-stroke-color": M.COLORS.red, "circle-stroke-width": 1.2, "circle-radius": 4, "circle-stroke-opacity": 0.8 } });
+      map.addLayer({ id: "hz-dot", type: "circle", source: "hz",
+        paint: { "circle-color": ["case", ["==", ["get", "urgent"], 1], "#ff3b30", "#ff8a65"], "circle-radius": ["interpolate", ["linear"], ["zoom"], 6, 2.6, 11, 5],
+          "circle-stroke-color": "#0b0d10", "circle-stroke-width": 1 } });
+      $("#stateLoad").classList.add("done");
+
+      // pulse the hazard rings while the section is on screen
+      let visible = false, raf = 0;
+      const pulse = (now) => {
+        const k = (now % 1800) / 1800;
+        map.setPaintProperty("hz-ring", "circle-radius", 3 + k * 8);
+        map.setPaintProperty("hz-ring", "circle-stroke-opacity", 0.85 * (1 - k));
+        raf = visible && !REDUCED ? requestAnimationFrame(pulse) : 0;
+      };
+      new IntersectionObserver(([e]) => { visible = e.isIntersecting; if (visible && !raf && !REDUCED) raf = requestAnimationFrame(pulse); }).observe(box);
+
+      // hover a road on the map or in the list: highlight it and say what it is
+      const pop = new M.ML.Popup({ closeButton: false, closeOnClick: false, className: "story-pop", offset: 10 });
+      const hi = (id) => {
+        map.setFilter("net-hi", ["==", ["get", "route"], id || ""]);
+        document.querySelectorAll(".road").forEach((b) => b.classList.toggle("on", b.dataset.id === id));
+      };
+      map.on("mousemove", "net-line", (e) => {
+        const id = e.features[0].properties.route, r = byRoute[id]; map.getCanvas().style.cursor = "pointer"; hi(id);
+        pop.setLngLat(e.lngLat).setHTML(`<b>${r.name}</b><br>${Math.round(r.km)} km · <span style="color:#ff6b5e">${r.red} red</span> · ${r.amber} amber stretches`).addTo(map);
+      });
+      map.on("mouseleave", "net-line", () => { map.getCanvas().style.cursor = ""; hi(null); pop.remove(); });
+      map.on("click", "net-line", (e) => { location.href = `/command/?route=${encodeURIComponent(e.features[0].properties.route)}`; });
+      map.on("mousemove", "hz-dot", (e) => { const p = e.features[0].properties; pop.setLngLat(e.lngLat).setHTML(`<b>H${p.id}</b> ${p.t}`).addTo(map); });
+      map.on("mouseleave", "hz-dot", () => pop.remove());
+      $("#roadList").addEventListener("mouseover", (e) => { const b = e.target.closest(".road"); if (b) hi(b.dataset.id); });
+      $("#roadList").addEventListener("mouseleave", () => hi(null));
+      $("#roadList").addEventListener("click", (e) => {
+        const b = e.target.closest(".road"); if (!b) return;
+        map.fitBounds(lineBounds(b.dataset.id), { padding: 60, duration: 1400, essential: true });
+      });
+      map.once("idle", () => {});
+    });
+  }
+  new IntersectionObserver(([e], o) => { if (e.isIntersecting) { o.disconnect(); start().catch(() => ($("#stateLoad").textContent = "Live map unavailable right now.")); } },
+    { rootMargin: "900px 0px" }).observe(box);
+}
+
 window.__np = { hero, sim };  // handy for demos and debugging

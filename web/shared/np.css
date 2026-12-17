@@ -1,7 +1,8 @@
 :root {
   --bg: #0b0f14; --panel: #121821; --panel2: #18202b; --line: #243040; --text: #e6edf3; --muted: #8b98a8;
   --pass: #3ccf6e; --warn: #f5a524; --fail: #f0484a; --accent: #4aa8ff; --demo: #b48cff;
-  --radius: 10px; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --radius: 10px; font-family: Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --grid: #ffffff10; --posted: #e6edf3b0; font-feature-settings: "cv11", "ss01"; -webkit-font-smoothing: antialiased;
 }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }

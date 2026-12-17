@@ -6,14 +6,16 @@
 <title>NightProof: the number plate is the ruler</title>
 <meta name="description" content="NightProof checks a truck's reflective tape against its own number plate, finds dark stopped trucks, and proves a road got safer.">
 <link rel="icon" href="/shared/icon-192.png">
-<link rel="stylesheet" href="/shared/np.css?v=7">
-<link rel="stylesheet" href="story.css?v=3">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap">
+<link rel="stylesheet" href="/shared/np.css?v=8">
+<link rel="stylesheet" href="story.css?v=4">
 </head>
 <body>
 <nav id="top">
   <a class="brand" href="#hero"><span class="logo">◐</span> <b>NightProof</b></a>
   <div class="links">
-    <a href="#sim">Stop in time?</a><a href="#ruler">The ruler</a><a href="#loop">How it works</a><a href="#film">Film</a>
+    <a href="#sim">Stop in time?</a><a href="#ruler">The ruler</a><a href="#loop">How it works</a><a href="#state">Live map</a><a href="#film">Film</a>
     <a class="cta" href="/command/">Open Command →</a>
   </div>
 </nav>
@@ -156,11 +158,41 @@
   </div>
 </section>
 
-<!-- 5. FILM ---------------------------------------------------------- -->
-<section id="film" class="band alt">
+<!-- 5. THE STATE, LIVE ---------------------------------------------- -->
+<section id="state" class="band alt">
   <div class="wrap">
     <div class="sec-head reveal">
       <div class="num">04</div>
+      <div><h2>All of Tamil Nadu, on one map.</h2>
+      <p class="muted">Ten roads and about 1,800&nbsp;km of highway, cut into 200&nbsp;m stretches. Each stretch is coloured by
+         the safe night speed for a loaded truck, against the posted limit. Live from the same ledger Command uses:
+         hover a road, or pick one from the list.</p></div>
+    </div>
+    <div class="state-grid">
+      <div class="state-map reveal">
+        <div id="stateMap" aria-label="Map of the Tamil Nadu pilot roads"></div>
+        <div class="state-legend"><span><i style="background:#34a853"></i>safe at the limit</span><span><i style="background:#f57c00"></i>slow down</span><span><i style="background:#ea4335"></i>more than 10&nbsp;km/h below the limit</span><span><i class="dot"></i>open hazard</span></div>
+        <a class="btn state-open" href="/command/">Open in Command →</a>
+        <div class="state-load" id="stateLoad"><span class="spinner"></span> Loading the live map…</div>
+      </div>
+      <div class="state-side reveal" style="--d:.12s">
+        <div class="tiles">
+          <div><div class="cnt" data-s="roads">0</div><div class="muted small">roads</div></div>
+          <div><div class="cnt" data-s="km">0</div><div class="muted small">km watched</div></div>
+          <div><div class="cnt red" data-s="red">0</div><div class="muted small">red stretches</div></div>
+          <div><div class="cnt" data-s="open">0</div><div class="muted small">open hazards</div></div>
+        </div>
+        <div class="road-list" id="roadList"></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- 6. FILM ---------------------------------------------------------- -->
+<section id="film" class="band">
+  <div class="wrap">
+    <div class="sec-head reveal">
+      <div class="num">05</div>
       <div><h2>Watch it work.</h2>
       <p class="muted">Left: the explainer, under a minute. Right: the patrol pipeline running on a synthetic night clip,
          flagging trucks that are stopped with their tape dark.</p></div>
@@ -174,19 +206,19 @@
   </div>
 </section>
 
-<!-- 6. CTA ----------------------------------------------------------- -->
-<section id="go" class="band">
+<!-- 7. CTA ----------------------------------------------------------- -->
+<section id="go" class="band alt">
   <div class="wrap center">
     <h2 class="reveal">Open the apps.</h2>
     <div class="apps">
-      <a class="app reveal" href="/command/" style="--d:0s"><div class="ico">🗺️</div><b>Command</b><span>For the road owner: map, action queue, proof, copilot.</span></a>
-      <a class="app reveal" href="/drive/" style="--d:.1s"><div class="ico">🚛</div><b>Drive</b><span>For the driver: spoken alerts, tape self-check, record the road.</span></a>
-      <a class="app reveal" href="/report/" style="--d:.2s"><div class="ico">📍</div><b>Report</b><span>For anyone: a signed photo report that works offline.</span></a>
+      <a class="app reveal" href="/command/" style="--d:0s"><div class="ico">🗺️</div><b>Command</b><span>For the road owner: map, action queue, proof, copilot.</span><em>Desktop · NHAI, PWD, RTO</em></a>
+      <a class="app reveal" href="/drive/" style="--d:.1s"><div class="ico">🚛</div><b>Drive</b><span>For the driver: spoken alerts, tape self-check, record the road.</span><em>Phone · drivers and fleets</em></a>
+      <a class="app reveal" href="/report/" style="--d:.2s"><div class="ico">📍</div><b>Report</b><span>For anyone: a signed photo report that works offline.</span><em>Phone · anyone, even offline</em></a>
     </div>
     <p class="small muted">NightProof is a proof of concept. Scores are calibrated on synthetic scenes until field photo pairs are in.</p>
   </div>
 </section>
 
-<script type="module" src="story.js?v=4"></script>
+<script type="module" src="story.js?v=5"></script>
 </body>
 </html>

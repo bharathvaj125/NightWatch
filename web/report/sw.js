@@ -1,7 +1,7 @@
 // Lets the report app open with no signal. API calls always go to the network;
 // the app shell is served from cache when the network fails. Map library, fonts
 // and map tiles you have already seen are kept too, so the map still draws offline.
-const CACHE = "nightproof-report-v3", TILES = "nightproof-tiles-v2", MAX_TILES = 1500;
+const CACHE = "nightproof-report-v4", TILES = "nightproof-tiles-v2", MAX_TILES = 1500;
 const SHELL = ["/report/", "/report/index.html", "/report/report.js", "/report/report.css", "/report/manifest.json",
   "/shared/np.css", "/shared/api.js", "/shared/map.js", "/shared/sign.js", "/shared/icon-192.png"];
 const MAP_HOSTS = ["unpkg.com", "basemaps.cartocdn.com", "tiles.basemaps.cartocdn.com", "server.arcgisonline.com"];

@@ -157,3 +157,72 @@ h3 { margin: 4px 0; } h4 { margin: 4px 0; }
   .np-layers-pop { left: 64px; }
 }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+
+/* ================================================================ light theme
+   Command follows the map: on the light "Map" style every panel goes light (Google Maps look);
+   Night and Satellite switch the whole screen back to dark. */
+body.cmd { transition: background-color .35s, color .35s; }
+body.cmd header, body.cmd aside, body.cmd #tabs, body.cmd #profile, body.cmd .card, body.cmd .item { transition: background-color .35s, border-color .35s, color .35s, box-shadow .35s, transform .2s; }
+body.cmd:not(.map-dark) {
+  --bg: #f4f6f9; --panel: #ffffff; --panel2: #f1f3f4; --line: #e3e7ec; --text: #1f2328; --muted: #5f6368;
+  --pass: #188038; --warn: #e37400; --fail: #d93025; --accent: #1a73e8; --demo: #7b3fe4;
+  --grid: #0000000f; --posted: #3c4043a0;
+  color-scheme: light;
+}
+body.cmd:not(.map-dark) .demo-banner { background: #f3ecff; color: #4a2a86; border-bottom-color: #d9c8fb; }
+body.cmd:not(.map-dark) header { background: #fff; box-shadow: 0 1px 2px #3c40434d, 0 2px 6px #3c404326; border-bottom-color: transparent; }
+body.cmd:not(.map-dark) .logo { color: #f29900; }
+body.cmd:not(.map-dark) header select, body.cmd:not(.map-dark) .switch span { background: #fff; border-color: #dadce0; }
+body.cmd:not(.map-dark) header select:hover { background: #f8f9fa; }
+body.cmd:not(.map-dark) .switch input:checked + span { color: #fff; background: #1a73e8; border-color: #1a73e8; }
+body.cmd:not(.map-dark) #mapwrap { background: #e8ecef; }
+body.cmd:not(.map-dark) aside { border-left: 0; box-shadow: -1px 0 0 #e3e7ec, -6px 0 18px #3c40430f; z-index: 2; }
+body.cmd:not(.map-dark) #tabs { border-bottom-color: #e3e7ec; }
+body.cmd:not(.map-dark) #tabs button.on { color: #1a73e8; background: #e8f0fe; }
+body.cmd:not(.map-dark) #tabs button:hover { background: #f1f3f4; }
+body.cmd:not(.map-dark) #tabs button span { filter: grayscale(.85) opacity(.75); }
+body.cmd:not(.map-dark) #tabs button.on span { filter: none; }
+body.cmd:not(.map-dark) #profile { background: #ffffffee; border-color: transparent; box-shadow: 0 1px 3px #3c40434d, 0 4px 14px #3c404326; }
+body.cmd:not(.map-dark) #p-tip { background: #fff; box-shadow: 0 2px 10px #3c404340; border-color: #e3e7ec; }
+body.cmd:not(.map-dark) .phead .lg i.dash { background: repeating-linear-gradient(90deg, #3c4043 0 4px, transparent 4px 7px); }
+body.cmd:not(.map-dark) .card { border-color: #e6e9ee; box-shadow: 0 1px 2px #3c40431a; }
+body.cmd:not(.map-dark) .card:hover { border-color: #d2d7de; }
+body.cmd:not(.map-dark) .item { border-color: #e6e9ee; box-shadow: 0 1px 2px #3c40431a; }
+body.cmd:not(.map-dark) .item:hover { border-color: #1a73e8; box-shadow: 0 4px 14px #1a73e826; }
+body.cmd:not(.map-dark) .item .ic, body.cmd:not(.map-dark) .hero .ic { background: #fff; }
+body.cmd:not(.map-dark) .item .ic.red, body.cmd:not(.map-dark) .hero .ic:not(.amber):not(.green) { background: #fce8e6; }
+body.cmd:not(.map-dark) .item .ic.amber, body.cmd:not(.map-dark) .hero .ic.amber { background: #fef7e0; }
+body.cmd:not(.map-dark) .item .ic.green, body.cmd:not(.map-dark) .hero .ic.green { background: #e6f4ea; }
+body.cmd:not(.map-dark) .kpi.hot { border-color: #f6c5c0; background: linear-gradient(160deg, #fdecea, #fff); }
+body.cmd:not(.map-dark) .stat { background: linear-gradient(90deg, #1f2328, #1a73e8); -webkit-background-clip: text; background-clip: text; }
+body.cmd:not(.map-dark) .chip { background: #fff; border-color: #dadce0; color: #3c4043; }
+body.cmd:not(.map-dark) .chip.on { background: #e8f0fe; border-color: #1a73e8; color: #1967d2; }
+body.cmd:not(.map-dark) .chip.on b { color: #1967d2; }
+body.cmd:not(.map-dark) .msg.q { background: #1a73e8; color: #fff; }
+body.cmd:not(.map-dark) .msg.a { background: #fff; }
+body.cmd:not(.map-dark) .sign.safe { background: #fff8e1; color: #b06000; border-color: #f29900; }
+body.cmd:not(.map-dark) .sign.ok { background: #e6f4ea; color: #137333; border-color: #34a853; }
+body.cmd:not(.map-dark) .sign.red { background: #d93025; color: #fff; border-color: #a50e0e; }
+body.cmd:not(.map-dark) .sign.legal { background: #fff; color: #1f2328; border-color: #dadce0; }
+body.cmd:not(.map-dark) button:hover:not(:disabled) { border-color: #bdc1c6; }
+body.cmd:not(.map-dark) button.primary { color: #fff; }
+body.cmd:not(.map-dark) button.primary:hover:not(:disabled) { box-shadow: 0 1px 3px #1a73e866, 0 4px 10px #1a73e833; }
+body.cmd:not(.map-dark) .links a:hover { color: #1a73e8; }
+body.cmd:not(.map-dark) .links-row a { background: #fff; }
+body.cmd:not(.map-dark) .track div.done i { color: #fff; }
+body.cmd:not(.map-dark) .skel { background: linear-gradient(90deg, #eef1f4 0, #f8f9fa 50%, #eef1f4 100%); background-size: 200% 100%; }
+body.cmd:not(.map-dark) .item .bar { opacity: .5; }
+
+/* thin scrollbars in both themes */
+body.cmd #pane { scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
+
+/* -------- map legend (traffic colours explained) */
+#legend { position: absolute; left: 50%; transform: translateX(-50%); bottom: 136px; z-index: 4; display: flex; gap: 12px; align-items: center; font-size: 11px;
+  background: var(--panel); color: var(--muted); padding: 6px 12px; border-radius: 99px; box-shadow: 0 1px 4px rgba(0,0,0,.28); white-space: nowrap; }
+#legend b { color: var(--text); font-weight: 600; }
+#legend .ramp { display: inline-flex; gap: 2px; vertical-align: middle; margin: 0 4px; }
+#legend .ramp i { width: 18px; height: 5px; border-radius: 3px; display: inline-block; }
+#legend .hz { display: inline-flex; align-items: center; gap: 5px; }
+#legend .hz i { width: 9px; height: 9px; border-radius: 50%; background: #ea4335; box-shadow: 0 0 0 2px #fff, 0 0 0 3px #ea433555; display: inline-block; }
+@media (max-width: 1100px) { #legend .hz { display: none; } }
+@media (max-width: 860px) { #legend { bottom: 120px; font-size: 10px; gap: 6px; padding: 5px 10px; } #legend > b { display: none; } }

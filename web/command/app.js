@@ -54,9 +54,17 @@ if (M) {
 }
 
 function setBase(name) {
-  S.base = name; rememberBase(name);
+  S.base = name; rememberBase(name); themeMeta();
   map.setStyle(BASEMAPS[name].style, { diff: false });
+  drawProfile();
 }
+// The whole Command screen follows the map: light panels on the Map style, dark on Night and Satellite.
+function themeMeta() {
+  const m = document.querySelector('meta[name="theme-color"]');
+  if (m) m.content = document.body.classList.contains("map-dark") ? "#0b0f14" : "#ffffff";
+}
+themeMeta();
+const cssVar = (k, d) => getComputedStyle(document.body).getPropertyValue(k).trim() || d;
 
 function toggle3d(btn) {
   S.threeD = !S.threeD; btn.classList.toggle("on", S.threeD);
@@ -272,13 +280,14 @@ function drawProfile() {
   const vmax = Math.ceil(Math.max(60, ...ss.map((s) => Math.max(s.posted_kmh || 0, s.v85_kmh || 0, s.legal_kmh || 0))) / 20) * 20 + 5;
   const X = (m) => pl + (m / L) * (W - pl - pr), Y = (v) => pt0 + (1 - v / vmax) * (H - pt0 - pb);
   Object.assign(prof, { X, L, pl, pr, W });
-  g.font = "10px system-ui, sans-serif"; g.lineWidth = 1;
+  const ink = { grid: cssVar("--grid", "#ffffff10"), muted: cssVar("--muted", "#8b98a8"), posted: cssVar("--posted", "#e6edf3b0"), cursor: cssVar("--text", "#fff") };
+  g.font = "10px Inter, system-ui, sans-serif"; g.lineWidth = 1;
   for (let v = 20; v < vmax; v += 20) {
-    g.strokeStyle = "#ffffff10"; g.beginPath(); g.moveTo(pl, Math.round(Y(v)) + 0.5); g.lineTo(W - pr, Math.round(Y(v)) + 0.5); g.stroke();
-    g.fillStyle = "#8b98a8"; g.fillText(v, 6, Y(v) + 3);
+    g.strokeStyle = ink.grid; g.beginPath(); g.moveTo(pl, Math.round(Y(v)) + 0.5); g.lineTo(W - pr, Math.round(Y(v)) + 0.5); g.stroke();
+    g.fillStyle = ink.muted; g.fillText(v, 6, Y(v) + 3);
   }
   const stepKm = [1, 2, 5, 10, 20, 25, 50, 100].find((k) => L / 1000 / k <= Math.max(3, (W - pl - pr) / 70)) || 100;
-  g.fillStyle = "#8b98a8";
+  g.fillStyle = ink.muted;
   for (let km = 0; km * 1000 <= L; km += stepKm) g.fillText(km + " km", Math.min(Math.max(pl, X(km * 1000) - 10), W - pr - 30), H - 3);
   for (const s of ss) {
     const v = s.safe_kmh ?? s.advisory_kmh ?? s.posted_kmh ?? 0, x0 = X(s.start_m), w = Math.max(1, X(s.end_m) - x0 + 0.5);
@@ -286,7 +295,7 @@ function drawProfile() {
     g.fillStyle = COLORS[s.status] + (hi ? "cc" : "3a"); g.fillRect(x0, Y(v), w, Y(0) - Y(v));
     g.fillStyle = COLORS[s.status]; g.fillRect(x0, Y(v) - 1, w, 2);
   }
-  g.setLineDash([4, 3]); g.strokeStyle = "#e6edf3b0"; g.beginPath();
+  g.setLineDash([4, 3]); g.strokeStyle = ink.posted; g.beginPath();
   ss.forEach((s, i) => { const y = Y(s.posted_kmh || 0); if (i) g.lineTo(X(s.start_m), y); else g.moveTo(X(s.start_m), y); g.lineTo(X(s.end_m), y); });
   g.stroke(); g.setLineDash([]);
   g.strokeStyle = COLORS.blue; g.lineWidth = 1.6; g.beginPath(); let on = false;
@@ -301,7 +310,7 @@ function drawProfile() {
     g.fillStyle = COLORS[toneOf(h)]; g.beginPath(); g.arc(X(h.chainage_m), pt0 - 3, 2.6, 0, 7); g.fill();
   }
   const c = S.profHover;
-  if (c) { const x = Math.round(X((c.start_m + c.end_m) / 2)) + 0.5; g.strokeStyle = "#fff"; g.lineWidth = 1; g.beginPath(); g.moveTo(x, pt0 - 6); g.lineTo(x, H - pb); g.stroke(); }
+  if (c) { const x = Math.round(X((c.start_m + c.end_m) / 2)) + 0.5; g.strokeStyle = ink.cursor; g.lineWidth = 1; g.beginPath(); g.moveTo(x, pt0 - 6); g.lineTo(x, H - pb); g.stroke(); }
   $("#p-sub").textContent = `${S.routes.find((r) => r.id === S.route)?.name || ""} · ${$("#vehicle").selectedOptions[0].text.replace(/^\S+\s/, "").toLowerCase()}, ${$("#night").checked ? "night" : "day"}${$("#wet").checked ? ", rain" : ""}`;
 }
 
@@ -418,14 +427,18 @@ async function init() {
   if (S.cfg.demo_rows > 0) $("#demo").hidden = false;
   S.routes = await api("/api/routes");
   $("#route").innerHTML = S.routes.map((r) => `<option value="${r.id}">${esc(r.name)}</option>`).join("");
-  S.route = S.routes[0]?.id;
+  // ?route=<id> (from the story page's live map) opens that road, zoomed to it.
+  const asked = new URLSearchParams(location.search).get("route");
+  const linked = S.routes.some((r) => r.id === asked);
+  S.route = linked ? asked : S.routes[0]?.id; $("#route").value = S.route;
+  if (linked) { S.fitDone = false; history.replaceState(null, "", location.pathname + location.hash); }
   $("#route").addEventListener("change", () => { S.route = $("#route").value; S.fitDone = false; S.selS = null; refresh(); });
   for (const id of ["vehicle", "night", "wet"]) $("#" + id).addEventListener("change", () => refresh());
   document.querySelectorAll("#tabs button").forEach((b) => b.addEventListener("click", () => setTab(b.dataset.tab)));
   if (M) {
     setupSearch(); setupProfile();
     // First visit: the whole Tamil Nadu network in view.
-    if (!HAD_HASH && S.routes.length) map.fitBounds(boundsOf(S.routes.flatMap((r) => r.line.map(ll))), { padding: 40, duration: 0 });
+    if (!HAD_HASH && !linked && S.routes.length) map.fitBounds(boundsOf(S.routes.flatMap((r) => r.line.map(ll))), { padding: 40, duration: 0 });
   }
   await refresh();
 }
