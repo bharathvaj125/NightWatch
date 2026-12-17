@@ -98,13 +98,55 @@ def record_vibration(ledger, drive: dict, demo=False, source="vibration", night=
 
 
 # --------------------------------------------------------- safe speed etc.
+CACHE_MAX = 60  # stretch lists kept in memory (Render's free plan has 512 MB)
+
+
 def stretches(ledger, route_id, vehicle="car", night=True, wet=False, glare=False):
+    key = ("stretches", route_id, vehicle, bool(night), bool(wet), bool(glare), ledger.version)
+    with ledger._lock:  # requests run on several threads
+        hit = ledger.cache.get(key)
+        if hit is not None:
+            ledger.cache.move_to_end(key)
+            return hit
     route = ledger.route(route_id)
     if route is None:
         raise KeyError(route_id)
     hz = ledger.hazards(route_id=route_id, active_only=True, limit=5000)
-    return compute_stretches(route, hz, vehicle=vehicle, night=night, wet=wet, glare=glare,
-                             speeds=ledger.speeds_by_stretch(route_id, night=night))
+    out = compute_stretches(route, hz, vehicle=vehicle, night=night, wet=wet, glare=glare,
+                            speeds=ledger.speeds_by_stretch(route_id, night=night))
+    with ledger._lock:
+        ledger.cache[key] = out
+        while len(ledger.cache) > CACHE_MAX:  # least recently used first; about 1.2 MB per road and setting
+            ledger.cache.popitem(last=False)
+    return out
+
+
+def network(ledger, vehicle="car", night=True, wet=False, glare=False):
+    """Every road at once, as runs of same-coloured stretches: small enough to
+    draw the whole state, with per-road counts for the overview."""
+    feats, summary = [], []
+    for r in ledger.routes():
+        st = stretches(ledger, r["id"], vehicle, night, wet, glare)
+        if not st:
+            continue
+        run = [st[0]]
+        def flush(run):
+            line = [run[0]["line"][0]] + [p for s in run for p in s["line"][1:]]
+            safe = [s["safe_kmh"] for s in run if s["safe_kmh"] is not None]
+            feats.append({"route_id": r["id"], "status": run[0]["status"], "from_m": run[0]["start_m"],
+                          "to_m": run[-1]["end_m"], "min_safe": min(safe) if safe else None,
+                          "posted": run[0]["posted_kmh"], "line": line})
+        for s in st[1:]:
+            if s["status"] == run[-1]["status"]:
+                run.append(s)
+            else:
+                flush(run)
+                run = [s]
+        flush(run)
+        summary.append({"id": r["id"], "name": r["name"], "km": round(st[-1]["end_m"] / 1000, 1),
+                        "red": sum(s["status"] == "red" for s in st), "amber": sum(s["status"] == "amber" for s in st),
+                        "stretches": len(st)})
+    return {"segments": feats, "roads": summary}
 
 
 def advice(ledger, lat, lon, vehicle="car", heading=None, night=True, ahead_m=1500):

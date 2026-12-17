@@ -366,8 +366,9 @@ def load_map():
     db = Path(tempfile.mkdtemp()) / "explainer.db"
     led = Ledger(db)
     seed_demo(led, verbose=False)
-    route = led.route("nh16")
-    hz = led.hazards(route_id="nh16", limit=10000)
+    from nightproof.demo import PATROL_ROUTE
+    route = led.route(PATROL_ROUTE)
+    hz = led.hazards(route_id=PATROL_ROUTE, limit=10000)
     now = [h for h in hz if h["status"] not in ("closed", "rejected")]
     today = compute_stretches(route, now, vehicle="goods")
     fixed = compute_stretches(route, [h for h in now if h["kind"] == "hump"], vehicle="goods")
@@ -412,7 +413,7 @@ def s_map(t, dur, data):
     red_a = sum(s["status"] == "red" for s in today)
     red_b = sum(s["status"] == "red" for s in fixed)
     x = W * 0.68
-    fr.text((x, 110), "NH-16, Khordha to Tangi", (34, "bold"), TEXT, ease(seg(t, 0, .6)))
+    fr.text((x, 110), "NH-48, Chennai to Krishnagiri", (34, "bold"), TEXT, ease(seg(t, 0, .6)))
     fr.text((x, 158), "Safe speed for a loaded truck at night,", (20, "regular"), MUTED, ease(seg(t, .2, .8)))
     fr.text((x, 184), "every 200 m, from the ledger's evidence.", (20, "regular"), MUTED, ease(seg(t, .2, .8)))
     shown = red_a + (red_b - red_a) * morph
@@ -421,7 +422,7 @@ def s_map(t, dur, data):
     fr.text((x, 426), "below the posted limit)", (20, "regular"), MUTED, ease(seg(t, 1, 2)))
     fr.text((x, 500), "Today" if morph < .5 else "After the open items are fixed", (24, "bold"), TEXT, 1)
     fr.text((x, 532), "and re-checked (projection)", (20, "regular"), MUTED, morph)
-    fr.text((40, H - 40), "Demo data: synthetic drives and scenes on the real NH-16 geometry (OpenStreetMap).", (17, "regular"), MUTED, 0.9)
+    fr.text((40, H - 40), "Demo data: synthetic drives and scenes on real Tamil Nadu highway geometry (OpenStreetMap).", (17, "regular"), MUTED, 0.9)
     return fr
 
 

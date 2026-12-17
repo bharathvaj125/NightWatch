@@ -3,7 +3,7 @@
     python scripts/make_demo_assets.py
 
 Writes:
-  data/demo/patrol_demo.mp4 + patrol_gps.csv   synthetic night patrol clip on NH-16
+  data/demo/patrol_demo.mp4 + patrol_gps.csv   synthetic night patrol clip on NH-48 (Tamil Nadu)
   data/demo/patrol_result.json + snapshots     its analysis, used to seed the demo ledger
   data/synthetic/                              flash/no-flash pairs, card shots, a drive log
 All of it is synthetic and labelled so; real results come from data/samples.
@@ -22,6 +22,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from nightproof import geo  # noqa: E402
+from nightproof.demo import PATROL_KM, PATROL_ROUTE  # noqa: E402
 from nightproof.patrol import analyse_video  # noqa: E402
 from nightproof.synth import card_scene, drive_log, patrol_frames, rear_scene, write_video  # noqa: E402
 from nightproof.vibration import to_csv  # noqa: E402
@@ -49,15 +50,15 @@ def main():
         cv2.imwrite(str(SYN / f"card_{name}_flash.jpg"), b)
     print("pairs written")
 
-    routes = json.loads((DEMO / "routes.json").read_text())["routes"]
-    nh = [tuple(p) for p in routes[0]["line"]]
-    # 2. A short drive log for the upload demo (rural road).
-    rural = [tuple(p) for p in routes[1]["line"]]
+    routes = json.loads((DEMO / "routes.json").read_text(encoding="utf-8"))["routes"]
+    nh = [tuple(p) for p in next(r for r in routes if r["id"] == PATROL_ROUTE)["line"]]
+    # 2. A short drive log for the upload demo (village road).
+    rural = [tuple(p) for p in next(r for r in routes if r["authority"].get("class") == "PMGSY")["line"]]
     d = drive_log(rural[:120], humps=[900], potholes=[2100], rough=[(1500, 2400, 3.0)], cruise_kmh=40, seed=3)
     (SYN / "drive_rural_demo.csv").write_text(to_csv(d))
     print("drive log written")
 
-    # 3. Patrol clip on NH-16 starting at chainage 12.0 km, 60 km/h.
+    # 3. Patrol clip on NH-48 near Vellore, 60 km/h.
     fps, ego = 10.0, 60.0
     frames, _ = patrol_frames(fps=fps, ego_kmh=ego, seed=1)
     mp4 = DEMO / "patrol_demo.mp4"
@@ -66,7 +67,7 @@ def main():
         w = csv.writer(f)
         w.writerow(["t", "lat", "lon", "speed"])
         for i in range(int(len(frames) / fps) + 2):
-            lat, lon = geo.point_at(nh, 12000 + i * ego / 3.6)
+            lat, lon = geo.point_at(nh, PATROL_KM * 1000 + i * ego / 3.6)
             w.writerow([i, f"{lat:.6f}", f"{lon:.6f}", f"{ego / 3.6:.3f}"])
     g = np.genfromtxt(DEMO / "patrol_gps.csv", delimiter=",", names=True)
     gps = {"t": g["t"], "lat": g["lat"], "lon": g["lon"], "speed": g["speed"]}

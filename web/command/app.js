@@ -1,20 +1,33 @@
 import { api, form, $, esc, KIND_ICON, ago, fetchFile, toast, fmtDist, gauge, animateGauges } from "/shared/api.js?v=4";
-import { ML, COLORS, BASEMAPS, ll, fc, stretchFC, hazardFC, toneOf, installImages, labelAnchor, setData, add3dBuildings,
-  LayersControl, ButtonControl, boundsOf } from "/shared/map.js?v=4";
+import { ML, COLORS, BASEMAPS, FONT_BOLD, ll, fc, stretchFC, hazardFC, toneOf, installImages, labelAnchor, setData, add3dBuildings,
+  LayersControl, ButtonControl, boundsOf, savedBase, rememberBase } from "/shared/map.js?v=7";
 
-const S = { cfg: null, routes: [], route: null, hazards: [], stretches: [], tab: "queue", chat: [], busy: false,
-  base: BASEMAPS[localStorage.np_base] ? localStorage.np_base : "night", heat: false, pins: true, km: true, threeD: false,
-  selH: null, selS: null, filter: "all", drawn: false, drawDone: false, fitDone: !!location.hash, profHover: null };
+const S = { cfg: null, routes: [], route: null, hazards: [], stretches: [], network: { segments: [], roads: [] }, tab: "queue", chat: [], busy: false,
+  base: savedBase("map"), heat: false, pins: true, km: true, threeD: false,
+  selH: null, selS: null, filter: "all", fitDone: true, profHover: null };
 const STATUS_TEXT = { open: "Open", confirmed: "Confirmed", assigned: "Assigned", fix_reported: "Fix reported", closed: "Verified fixed", reopened: "Reopened", rejected: "Rejected" };
 const SHORT = { dark_vehicle: "Dark trucks", hump: "Humps", pothole: "Potholes", surface: "Rough road", tape_fail: "Bad tape",
   obstruction: "Obstructions", missing_sign: "Signs", damaged_road: "Broken road", other: "Other" };
 const ROUND = { "line-cap": "round", "line-join": "round" };
-const zw = (a, b, c) => ["interpolate", ["exponential", 1.5], ["zoom"], 9, a, 13, b, 17, c];
+const zw = (a, b, c) => ["interpolate", ["exponential", 1.5], ["zoom"], 7, a, 12, b, 17, c];
 const pt = (c, props = {}) => ({ type: "Feature", properties: props, geometry: { type: "Point", coordinates: c } });
+const STATUS_COLOR = ["match", ["get", "status"], "red", COLORS.red, "amber", COLORS.amber, COLORS.green];
+const TONE_COLOR = ["match", ["get", "tone"], "red", COLORS.red, "amber", COLORS.amber, "green", COLORS.green, COLORS.grey];
+const HZ_LAYERS = ["hz-dot", "hz-badge"];
+
+// Short road label for lists: "NH-48", or "Salem–Madurai" when no single highway number covers the road.
+function roadName(id) {
+  const r = S.routes.find((x) => x.id === id); if (!r) return "";
+  const m = /^(NH-\d+)/.exec(r.name); if (m) return m[1];
+  const t = r.name.replace(/\s*\(.*\)$/, "").split(" – ");
+  return t.length > 1 ? `${t[0]}–${t.at(-1)}` : r.name;
+}
 
 // ================================================================= map
 const M = !!ML;
-const map = M ? new ML.Map({ container: "map", style: BASEMAPS[S.base].style, center: [85.55, 20.1], zoom: 10.3, hash: true,
+const HAD_HASH = !!location.hash; // a shared link keeps its view; otherwise open on the whole state
+rememberBase(S.base);
+const map = M ? new ML.Map({ container: "map", style: BASEMAPS[S.base].style, center: [78.6, 10.9], zoom: 6.4, hash: true,
   attributionControl: false, maxPitch: 75, fadeDuration: 120 }) : null;
 
 if (M) {
@@ -25,7 +38,7 @@ if (M) {
   map.addControl(new ButtonControl([{ title: "Tilt to 3D (or right-drag to rotate)", html: "3D", onClick: toggle3d }]), "top-right");
   map.addControl(new ML.ScaleControl({ unit: "metric" }), "bottom-right");
   map.addControl(new LayersControl({ base: S.base, onBase: setBase, toggles: [
-    { id: "pins", label: "Hazard pins", on: true, onChange: (v) => { S.pins = v; vis(); } },
+    { id: "pins", label: "Hazards", on: true, onChange: (v) => { S.pins = v; vis(); } },
     { id: "heat", label: "Hazard heatmap", on: false, onChange: (v) => { S.heat = v; vis(); } },
     { id: "km", label: "Kilometre markers", on: true, onChange: (v) => { S.km = v; vis(); } },
     { id: "profile", label: "Speed profile", on: true, onChange: (v) => { $("#profile").hidden = !v; $("#mapwrap").classList.toggle("with-profile", v); if (v) drawProfile(); } },
@@ -34,14 +47,14 @@ if (M) {
   map.on("style.load", () => { addOverlays(); if (S.threeD) add3dBuildings(map, BASEMAPS[S.base].dark); });
   if (innerWidth < 860) map.on("load", () => document.querySelector(".maplibregl-ctrl-attrib")?.classList.remove("maplibregl-compact-show"));
   bindMapEvents();
-  requestAnimationFrame(breathe);
+  window.npMap = map; // handy from the browser console
   setTimeout(() => ($("#hint").style.opacity = 0), 7000);
 } else {
   $("#map").innerHTML = '<div class="card" style="margin:90px auto;max-width:360px">The map library could not load (no internet?). The queue and tools on the right still work.</div>';
 }
 
 function setBase(name) {
-  S.base = name; localStorage.np_base = name;
+  S.base = name; rememberBase(name);
   map.setStyle(BASEMAPS[name].style, { diff: false });
 }
 
@@ -52,109 +65,95 @@ function toggle3d(btn) {
 }
 
 const routesFC = () => fc(S.routes.map((r) => ({ type: "Feature", properties: { id: r.id, name: r.name }, geometry: { type: "LineString", coordinates: r.line.map(ll) } })));
+const netFC = () => fc(S.network.segments.map((g, i) => ({ type: "Feature", properties: { i, route: g.route_id, status: g.status },
+  geometry: { type: "LineString", coordinates: g.line.map(ll) } })));
 const kmFC = () => fc(S.stretches.filter((s) => s.start_m % 1000 === 0 && s.start_m > 0)
   .map((s) => pt(ll(s.line[0]), { label: `${s.start_m / 1000} km`, major: s.start_m % 5000 === 0 })));
 
 function addOverlays() {
   if (map.getSource("stretches")) return;
-  const before = labelAnchor(map), dark = BASEMAPS[S.base].dark;
+  const before = labelAnchor(map), dark = BASEMAPS[S.base].dark, ink = dark ? "#000" : "#fff";
   map.addSource("routes", { type: "geojson", data: routesFC() });
+  map.addSource("network", { type: "geojson", data: netFC() });
   map.addSource("stretches", { type: "geojson", data: stretchFC(S.stretches), promoteId: "id" });
-  map.addSource("hazards", { type: "geojson", data: hazardFC(S.hazards), cluster: true, clusterMaxZoom: 12, clusterRadius: 46,
+  map.addSource("hazards", { type: "geojson", data: hazardFC(S.hazards), cluster: true, clusterMaxZoom: 11, clusterRadius: 38,
     clusterProperties: { urgent: ["+", ["case", ["get", "urgent"], 1, 0]] } });
   map.addSource("heat", { type: "geojson", data: hazardFC(S.hazards.filter((h) => h.status !== "closed")) });
   map.addSource("km", { type: "geojson", data: kmFC() });
   map.addSource("cursor", { type: "geojson", data: fc([]) });
+  const other = ["!=", ["get", "route"], S.route || ""];
 
-  map.addLayer({ id: "route-other", type: "line", source: "routes", layout: ROUND, filter: ["!=", ["get", "id"], S.route || ""],
-    paint: { "line-color": dark ? "#6b7d94" : "#7a8796", "line-width": zw(1.5, 3, 7), "line-dasharray": [2, 1.6], "line-opacity": 0.85 } }, before);
+  // The chosen road gets a soft blue band underneath, like a selected route in Google Maps.
+  map.addLayer({ id: "route-sel", type: "line", source: "routes", layout: ROUND, filter: ["==", ["get", "id"], S.route || ""],
+    paint: { "line-color": COLORS.blue, "line-opacity": dark ? 0.45 : 0.25, "line-width": zw(8, 15, 32) } }, before);
+  // Every other road in the state: thin traffic-style lines (green / orange / red by safe speed).
+  map.addLayer({ id: "net-case", type: "line", source: "network", layout: ROUND, filter: other,
+    paint: { "line-color": ink, "line-opacity": dark ? 0.6 : 0.95, "line-width": zw(3.6, 6, 13) } }, before);
+  map.addLayer({ id: "net-line", type: "line", source: "network", layout: ROUND, filter: other,
+    paint: { "line-color": STATUS_COLOR, "line-width": zw(2, 3.8, 9) } }, before);
   map.addLayer({ id: "st-casing", type: "line", source: "stretches", layout: ROUND,
-    paint: { "line-color": "#000", "line-opacity": dark ? 0.75 : 0.35, "line-width": zw(6, 10, 24) } }, before);
-  map.addLayer({ id: "st-glow", type: "line", source: "stretches", layout: ROUND, filter: ["==", ["get", "status"], "red"],
-    paint: { "line-color": COLORS.red, "line-blur": 7, "line-opacity": 0.4, "line-width": zw(12, 20, 40) } }, before);
+    paint: { "line-color": ink, "line-opacity": dark ? 0.7 : 0.95, "line-width": zw(4.4, 7.5, 16) } }, before);
   const hov = (a, b) => ["case", ["boolean", ["feature-state", "hover"], false], b, a];
   map.addLayer({ id: "st-line", type: "line", source: "stretches", layout: ROUND,
-    paint: { "line-color": ["match", ["get", "status"], "red", COLORS.red, "amber", COLORS.amber, COLORS.green],
-      "line-width": zw(hov(3.5, 6), hov(6, 10), hov(15, 22)) } }, before);
+    paint: { "line-color": STATUS_COLOR, "line-width": zw(hov(2.6, 4), hov(4.8, 7), hov(11, 16)) } }, before);
   map.addLayer({ id: "st-sel", type: "line", source: "stretches", layout: ROUND, filter: ["==", ["get", "id"], S.selS || ""],
-    paint: { "line-color": "#fff", "line-width": 3, "line-gap-width": zw(5, 9, 20) } }, before);
-  map.addLayer({ id: "km-dot", type: "circle", source: "km", minzoom: 11.5,
-    paint: { "circle-radius": 3, "circle-color": "#fff", "circle-stroke-color": "#000", "circle-stroke-width": 1.5 } });
-  for (const [id, major, minzoom] of [["km-major", true, 9.5], ["km-minor", false, 12.5]])
+    paint: { "line-color": COLORS.blue, "line-width": 2.5, "line-gap-width": zw(4, 7, 16) } }, before);
+  map.addLayer({ id: "km-dot", type: "circle", source: "km", minzoom: 12,
+    paint: { "circle-radius": 2.5, "circle-color": "#fff", "circle-stroke-color": "#5f6368", "circle-stroke-width": 1.2 } });
+  for (const [id, major, minzoom] of [["km-major", true, 11], ["km-minor", false, 13.5]])
     map.addLayer({ id, type: "symbol", source: "km", minzoom, filter: ["==", ["get", "major"], major],
-      layout: { "text-field": ["get", "label"], "text-font": ["Noto Sans Bold"], "text-size": major ? 11 : 10, "text-anchor": "left", "text-offset": [0.7, 0] },
-      paint: { "text-color": "#fff", "text-halo-color": "#000", "text-halo-width": 1.6 } });
+      layout: { "text-field": ["get", "label"], "text-font": FONT_BOLD, "text-size": major ? 11 : 10, "text-anchor": "left", "text-offset": [0.6, 0] },
+      paint: { "text-color": dark ? "#e8eaed" : "#3c4043", "text-halo-color": dark ? "#000" : "#fff", "text-halo-width": 1.4 } });
   map.addLayer({ id: "heat", type: "heatmap", source: "heat", maxzoom: 17,
     paint: { "heatmap-weight": ["interpolate", ["linear"], ["get", "prio"], 0, 0.25, 80, 1],
-      "heatmap-intensity": ["interpolate", ["linear"], ["zoom"], 8, 1, 15, 2.5],
-      "heatmap-radius": ["interpolate", ["linear"], ["zoom"], 8, 16, 15, 46],
-      "heatmap-color": ["interpolate", ["linear"], ["heatmap-density"], 0, "rgba(0,0,0,0)", 0.2, "rgba(74,168,255,.45)", 0.45, "#f5a524", 0.75, "#f0484a", 1, "#fff2c4"],
-      "heatmap-opacity": 0.85 } });
+      "heatmap-intensity": ["interpolate", ["linear"], ["zoom"], 6, 1, 15, 2.5],
+      "heatmap-radius": ["interpolate", ["linear"], ["zoom"], 6, 12, 15, 40],
+      "heatmap-color": ["interpolate", ["linear"], ["heatmap-density"], 0, "rgba(0,0,0,0)", 0.2, "rgba(26,115,232,.4)", 0.45, "#fbbc04", 0.75, "#ea4335", 1, "#a50e0e"],
+      "heatmap-opacity": 0.8 } });
+  // Hazards: grouped into small counters when zoomed out, small coloured dots in between, icon badges up close.
   map.addLayer({ id: "hz-cluster", type: "circle", source: "hazards", filter: ["has", "point_count"],
-    paint: { "circle-color": ["case", [">", ["get", "urgent"], 0], COLORS.red, "#2b3a4d"],
-      "circle-radius": ["step", ["get", "point_count"], 15, 8, 19, 20, 25], "circle-stroke-width": 3,
-      "circle-stroke-color": "rgba(255,255,255,.85)", "circle-opacity": 0.95 } });
+    paint: { "circle-color": dark ? "#263241" : "#fff", "circle-radius": ["step", ["get", "point_count"], 11, 10, 14, 30, 17],
+      "circle-stroke-width": 2.5, "circle-stroke-color": ["case", [">", ["get", "urgent"], 0], COLORS.red, dark ? "#8ab4f8" : COLORS.blue] } });
   map.addLayer({ id: "hz-cluster-n", type: "symbol", source: "hazards", filter: ["has", "point_count"],
-    layout: { "text-field": ["get", "point_count_abbreviated"], "text-font": ["Noto Sans Bold"], "text-size": 13, "text-allow-overlap": true },
-    paint: { "text-color": "#fff" } });
+    layout: { "text-field": ["get", "point_count_abbreviated"], "text-font": FONT_BOLD, "text-size": 11, "text-allow-overlap": true },
+    paint: { "text-color": dark ? "#fff" : "#202124" } });
   map.addLayer({ id: "hz-pulse", type: "symbol", source: "hazards", filter: ["all", ["!", ["has", "point_count"]], ["get", "urgent"]],
     layout: { "icon-image": "pulse", "icon-allow-overlap": true, "icon-ignore-placement": true } });
-  map.addLayer({ id: "hz-sel", type: "circle", source: "hazards", filter: ["==", ["get", "id"], S.selH ?? -1],
-    paint: { "circle-radius": 16, "circle-color": "rgba(74,168,255,.25)", "circle-stroke-color": COLORS.blue, "circle-stroke-width": 3 } });
-  map.addLayer({ id: "hz-pin", type: "symbol", source: "hazards", filter: ["!", ["has", "point_count"]],
+  map.addLayer({ id: "hz-dot", type: "circle", source: "hazards", maxzoom: 13.5, filter: ["!", ["has", "point_count"]],
+    paint: { "circle-radius": ["interpolate", ["linear"], ["zoom"], 8, 4, 13, 6], "circle-color": TONE_COLOR,
+      "circle-stroke-color": "#fff", "circle-stroke-width": 1.6, "circle-opacity": ["case", ["get", "closed"], 0.6, 1],
+      "circle-stroke-opacity": ["case", ["get", "closed"], 0.6, 1] } });
+  map.addLayer({ id: "hz-badge", type: "symbol", source: "hazards", minzoom: 13.5, filter: ["!", ["has", "point_count"]],
+    layout: { "icon-image": ["concat", "badge-", ["get", "kind"], "-", ["get", "tone"]], "icon-allow-overlap": true,
+      "icon-size": ["interpolate", ["linear"], ["zoom"], 13.5, 0.85, 17, 1.05], "symbol-sort-key": ["get", "prio"] },
+    paint: { "icon-opacity": ["case", ["get", "closed"], 0.6, 1] } });
+  map.addLayer({ id: "hz-sel", type: "symbol", source: "hazards", filter: ["==", ["get", "id"], S.selH ?? -1],
     layout: { "icon-image": ["concat", "pin-", ["get", "kind"], "-", ["get", "tone"]], "icon-anchor": "bottom",
-      "icon-allow-overlap": true, "icon-size": ["interpolate", ["linear"], ["zoom"], 10, 0.72, 15, 1], "symbol-sort-key": ["get", "prio"] },
-    paint: { "icon-opacity": ["case", ["get", "closed"], 0.55, 1] } });
+      "icon-allow-overlap": true, "icon-ignore-placement": true } });
   map.addLayer({ id: "cursor", type: "circle", source: "cursor",
-    paint: { "circle-radius": 10, "circle-color": "rgba(74,168,255,.3)", "circle-stroke-color": "#fff", "circle-stroke-width": 3 } });
+    paint: { "circle-radius": 8, "circle-color": "rgba(26,115,232,.25)", "circle-stroke-color": COLORS.blue, "circle-stroke-width": 2.5 } });
   vis();
-  if (S.drawDone) return;
-  S.drawn = false; drawIn();
 }
 
 function vis() {
-  if (!M || !map.getLayer("hz-pin")) return;
+  if (!M || !map.getLayer("hz-dot")) return;
   const v = (on) => (on ? "visible" : "none");
-  for (const id of ["hz-cluster", "hz-cluster-n", "hz-pulse", "hz-pin", "hz-sel"]) map.setLayoutProperty(id, "visibility", v(S.pins));
+  for (const id of ["hz-cluster", "hz-cluster-n", "hz-pulse", "hz-dot", "hz-badge", "hz-sel"]) map.setLayoutProperty(id, "visibility", v(S.pins));
   map.setLayoutProperty("heat", "visibility", v(S.heat));
   for (const id of ["km-dot", "km-major", "km-minor"]) map.setLayoutProperty(id, "visibility", v(S.km));
 }
 
 function updateSources() {
   if (!M || !map.getSource("stretches")) return;
+  setData(map, "routes", routesFC());
+  setData(map, "network", netFC());
   setData(map, "stretches", stretchFC(S.stretches));
   setData(map, "hazards", hazardFC(S.hazards));
   setData(map, "heat", hazardFC(S.hazards.filter((h) => h.status !== "closed")));
   setData(map, "km", kmFC());
-  map.setFilter("route-other", ["!=", ["get", "id"], S.route || ""]);
-  drawIn();
-}
-
-// The road paints itself from one end to the other the first time it loads.
-function drawIn() {
-  if (S.drawn || !map.getLayer("st-line") || !S.stretches.length) return;
-  S.drawn = true;
-  const n = S.stretches.length, t0 = performance.now(), dur = 1500;
-  const step = (now) => {
-    if (!map.getLayer("st-line")) return;
-    const k = Math.min(1, (now - t0) / dur), m = n * (1 - Math.pow(1 - k, 3));
-    const op = (on) => (k < 1 ? ["case", ["<", ["get", "idx"], m], on, 0] : on);
-    map.setPaintProperty("st-line", "line-opacity", op(1));
-    map.setPaintProperty("st-casing", "line-opacity", op(BASEMAPS[S.base].dark ? 0.75 : 0.35));
-    map.setPaintProperty("st-glow", "line-opacity", op(0.4));
-    if (k < 1) requestAnimationFrame(step); else S.drawDone = true;
-  };
-  requestAnimationFrame(step);
-}
-
-// Red stretches breathe so the eye finds them.
-let lastBreath = 0;
-function breathe(now) {
-  if (S.drawDone && now - lastBreath > 40 && map.getLayer("st-glow")) {
-    lastBreath = now;
-    map.setPaintProperty("st-glow", "line-opacity", 0.12 + 0.36 * (0.5 + 0.5 * Math.sin(now / 430)));
-  }
-  requestAnimationFrame(breathe);
+  const other = ["!=", ["get", "route"], S.route || ""];
+  map.setFilter("route-sel", ["==", ["get", "id"], S.route || ""]);
+  map.setFilter("net-case", other); map.setFilter("net-line", other);
 }
 
 const padding = () => ({ top: 80, left: 50, right: 60, bottom: $("#profile").hidden ? 50 : 150 });
@@ -165,16 +164,24 @@ function selFilters() {
   map.setFilter("st-sel", ["==", ["get", "id"], S.selS || ""]);
 }
 
-const stretchTip = (s) => `<div class="pop-t">${s.id} · km ${(s.start_m / 1000).toFixed(1)}</div>
+// Open another road (from the network lines, a search result or a hazard on it).
+function selectRoute(id, { fit = true, keepPane = false } = {}) {
+  if (!id || id === S.route) return Promise.resolve();
+  S.route = id; $("#route").value = id; S.selS = null; S.fitDone = !fit;
+  return refresh({ keepPane });
+}
+
+const stretchTip = (s) => `<div class="pop-t">${esc(roadName(s.route_id))} · km ${(s.start_m / 1000).toFixed(1)}</div>
   <div>safe <b style="color:${COLORS[s.status]}">${s.safe_kmh != null ? Math.round(s.safe_kmh) : s.advisory_kmh ?? "-"}</b> / posted ${s.posted_kmh ?? "-"} km/h</div>
   ${s.binding?.text ? `<div class="pop-s">${esc(s.binding.text)}</div>` : ""}`;
 
 function bindMapEvents() {
-  const pop = new ML.Popup({ closeButton: false, closeOnClick: false, className: "np-pop", offset: 14, maxWidth: "300px" });
+  const pop = new ML.Popup({ closeButton: false, closeOnClick: false, className: "np-pop", offset: 12, maxWidth: "300px" });
   let hoverId = null;
+  const onHazard = (e) => map.queryRenderedFeatures(e.point, { layers: [...HZ_LAYERS, "hz-cluster"].filter((l) => map.getLayer(l)) }).length > 0;
   const unhover = () => { if (hoverId != null && map.getSource("stretches")) map.setFeatureState({ source: "stretches", id: hoverId }, { hover: false }); hoverId = null; };
   map.on("mousemove", "st-line", (e) => {
-    if (map.queryRenderedFeatures(e.point, { layers: ["hz-pin", "hz-cluster"] }).length) return;
+    if (onHazard(e)) return;
     const f = e.features[0], s = S.stretches.find((x) => x.id === f.properties.id); if (!s) return;
     if (hoverId !== f.id) { unhover(); hoverId = f.id; map.setFeatureState({ source: "stretches", id: hoverId }, { hover: true }); }
     pop.setLngLat(e.lngLat).setHTML(stretchTip(s)).addTo(map);
@@ -183,17 +190,34 @@ function bindMapEvents() {
   });
   map.on("mouseleave", "st-line", () => { unhover(); pop.remove(); map.getCanvas().style.cursor = ""; S.profHover = null; drawProfile(); });
   map.on("click", "st-line", (e) => {
-    if (map.queryRenderedFeatures(e.point, { layers: ["hz-pin", "hz-cluster"] }).length) return;
+    if (onHazard(e)) return;
     const s = S.stretches.find((x) => x.id === e.features[0].properties.id); if (s) showStretch(s);
   });
-  map.on("mouseenter", "hz-pin", (e) => {
-    const p = e.features[0].properties;
+  // Other roads: point to see the worst safe speed on that run, click to open the road.
+  map.on("mousemove", "net-line", (e) => {
+    if (onHazard(e) || map.queryRenderedFeatures(e.point, { layers: ["st-line"] }).length) return;
+    const g = S.network.segments[e.features[0].properties.i]; if (!g) return;
+    const r = S.routes.find((x) => x.id === g.route_id);
+    pop.setLngLat(e.lngLat).setHTML(`<div class="pop-t">${esc(r?.name || g.route_id)}</div>
+      <div>km ${(g.from_m / 1000).toFixed(1)}–${(g.to_m / 1000).toFixed(1)} · lowest safe <b style="color:${COLORS[g.status]}">${g.min_safe != null ? Math.round(g.min_safe) : "-"}</b> / posted ${g.posted ?? "-"} km/h</div>
+      <div class="pop-s">Click to open this road</div>`).addTo(map);
     map.getCanvas().style.cursor = "pointer";
-    pop.setLngLat(e.features[0].geometry.coordinates).setOffset([0, -36])
-      .setHTML(`<div class="pop-t">${KIND_ICON[p.kind] || ""} H${p.id} ${esc(p.title)}</div><div class="pop-s">${STATUS_TEXT[p.status] || p.status} · priority ${Math.round(p.prio)}${p.urgent ? " · <b style='color:var(--fail)'>urgent</b>" : ""}</div>`).addTo(map);
   });
-  map.on("mouseleave", "hz-pin", () => { pop.remove(); pop.setOffset(14); map.getCanvas().style.cursor = ""; });
-  map.on("click", "hz-pin", (e) => showHazard(e.features[0].properties.id));
+  map.on("mouseleave", "net-line", () => { pop.remove(); map.getCanvas().style.cursor = ""; });
+  map.on("click", "net-line", (e) => {
+    if (onHazard(e) || map.queryRenderedFeatures(e.point, { layers: ["st-line"] }).length) return;
+    const g = S.network.segments[e.features[0].properties.i]; if (g) { pop.remove(); selectRoute(g.route_id); }
+  });
+  for (const layer of HZ_LAYERS) {
+    map.on("mouseenter", layer, (e) => {
+      const p = e.features[0].properties;
+      map.getCanvas().style.cursor = "pointer";
+      pop.setLngLat(e.features[0].geometry.coordinates)
+        .setHTML(`<div class="pop-t">${KIND_ICON[p.kind] || ""} H${p.id} ${esc(p.title)}</div><div class="pop-s">${STATUS_TEXT[p.status] || p.status} · priority ${Math.round(p.prio)}${p.urgent ? " · <b style='color:var(--fail)'>urgent</b>" : ""}</div>`).addTo(map);
+    });
+    map.on("mouseleave", layer, () => { pop.remove(); map.getCanvas().style.cursor = ""; });
+    map.on("click", layer, (e) => showHazard(e.features[0].properties.id));
+  }
   map.on("mouseenter", "hz-cluster", () => (map.getCanvas().style.cursor = "zoom-in"));
   map.on("mouseleave", "hz-cluster", () => (map.getCanvas().style.cursor = ""));
   map.on("click", "hz-cluster", async (e) => {
@@ -227,7 +251,11 @@ async function whatsHere(at) {
       ${s.binding ? `<div class="pop-s">${esc(s.binding.text)}</div>` : ""}
       ${a.alerts?.[0] ? `<div class="pop-s">Ahead: ${esc(a.alerts[0].title)} in ${fmtDist(a.alerts[0].distance_m)}</div>` : ""}
       <div style="margin-top:4px"><a href="#" class="wh-open">Open stretch ${s.id}</a></div>`;
-    out.querySelector(".wh-open").onclick = (e) => { e.preventDefault(); const x = S.stretches.find((y) => y.id === s.id); if (x) showStretch(x); };
+    out.querySelector(".wh-open").onclick = async (e) => {
+      e.preventDefault();
+      await selectRoute(a.route.id, { fit: false });
+      const x = S.stretches.find((y) => y.id === s.id); if (x) showStretch(x);
+    };
   } catch (e) { out.textContent = e.message; }
 }
 
@@ -249,7 +277,7 @@ function drawProfile() {
     g.strokeStyle = "#ffffff10"; g.beginPath(); g.moveTo(pl, Math.round(Y(v)) + 0.5); g.lineTo(W - pr, Math.round(Y(v)) + 0.5); g.stroke();
     g.fillStyle = "#8b98a8"; g.fillText(v, 6, Y(v) + 3);
   }
-  const stepKm = L > 30000 ? 5 : L > 12000 ? 2 : 1;
+  const stepKm = [1, 2, 5, 10, 20, 25, 50, 100].find((k) => L / 1000 / k <= Math.max(3, (W - pl - pr) / 70)) || 100;
   g.fillStyle = "#8b98a8";
   for (let km = 0; km * 1000 <= L; km += stepKm) g.fillText(km + " km", Math.min(Math.max(pl, X(km * 1000) - 10), W - pr - 30), H - 3);
   for (const s of ss) {
@@ -307,7 +335,7 @@ function setupSearch() {
     groups = groups.filter((g) => g.items.length);
     items = groups.flatMap((g) => g.items);
     box.hidden = false;
-    if (!items.length) { box.innerHTML = `<div class="empty">No match yet. Try “H12”, “km 14”, “pothole”, “urgent” or a town.</div>`; return; }
+    if (!items.length) { box.innerHTML = `<div class="empty">No match yet. Try “H12”, “km 112”, “pothole”, “urgent” or a town like Vellore.</div>`; return; }
     let i = 0;
     box.innerHTML = groups.map((g) => `<div class="grp">${g.name}</div>` + g.items.map((it) => `<div class="res" data-i="${i++}">
       <div class="i">${it.icon}</div><div><div>${esc(it.title)}</div><div class="s">${esc(it.sub || "")}</div></div><div class="s">${esc(it.meta || "")}</div></div>`).join("")).join("");
@@ -332,7 +360,7 @@ function setupSearch() {
     for (const s of S.stretches) if (ss.length < 3 && ql.length > 2 && s.id.includes(ql) && !ss.includes(s)) ss.push(s);
     return [
       { name: "Hazards", items: hs.map((h) => ({ icon: KIND_ICON[h.kind] || "•", title: `H${h.id} ${h.title}`,
-        sub: `${STATUS_TEXT[h.status] || h.status} · priority ${Math.round(h.priority)}${h.chainage_m != null ? ` · km ${(h.chainage_m / 1000).toFixed(1)}` : ""}`,
+        sub: `${STATUS_TEXT[h.status] || h.status} · priority ${Math.round(h.priority)}${h.chainage_m != null ? ` · ${roadName(h.route_id)} km ${(h.chainage_m / 1000).toFixed(1)}` : ""}`,
         meta: h.owner?.urgent && h.status !== "closed" ? "urgent" : "", go: () => showHazard(h.id) })) },
       { name: "Road", items: ss.map((s) => ({ icon: "📈", title: `${s.id} · km ${(s.start_m / 1000).toFixed(1)}`,
         sub: `safe ${s.safe_kmh != null ? Math.round(s.safe_kmh) : s.advisory_kmh} / posted ${s.posted_kmh} km/h`, meta: s.status, go: () => showStretch(s) })) },
@@ -347,7 +375,7 @@ function setupSearch() {
     timer = setTimeout(async () => {
       const my = ++seq, c = map.getCenter();
       try {
-        const r = await (await fetch(`https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&limit=5&lang=en&bbox=68.1,6.5,97.4,35.7&lat=${c.lat.toFixed(2)}&lon=${c.lng.toFixed(2)}`)).json();
+        const r = await (await fetch(`https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&limit=5&lang=en&bbox=76.0,7.9,80.6,13.7&lat=${c.lat.toFixed(2)}&lon=${c.lng.toFixed(2)}`)).json();
         if (my !== seq || inp.value.trim() !== q) return;
         show([...groups, { name: "Places", items: r.features.map((f) => {
           const p = f.properties;
@@ -394,15 +422,20 @@ async function init() {
   $("#route").addEventListener("change", () => { S.route = $("#route").value; S.fitDone = false; S.selS = null; refresh(); });
   for (const id of ["vehicle", "night", "wet"]) $("#" + id).addEventListener("change", () => refresh());
   document.querySelectorAll("#tabs button").forEach((b) => b.addEventListener("click", () => setTab(b.dataset.tab)));
-  if (M) { setupSearch(); setupProfile(); if (map.getSource("routes")) setData(map, "routes", routesFC()); }
+  if (M) {
+    setupSearch(); setupProfile();
+    // First visit: the whole Tamil Nadu network in view.
+    if (!HAD_HASH && S.routes.length) map.fitBounds(boundsOf(S.routes.flatMap((r) => r.line.map(ll))), { padding: 40, duration: 0 });
+  }
   await refresh();
 }
 
-async function refresh() {
-  const q = new URLSearchParams({ route: S.route, vehicle: $("#vehicle").value, night: $("#night").checked, wet: $("#wet").checked });
-  [S.stretches, S.hazards] = await Promise.all([api("/api/stretches?" + q), api("/api/hazards")]);
+async function refresh({ keepPane = false } = {}) {
+  const v = { vehicle: $("#vehicle").value, night: $("#night").checked, wet: $("#wet").checked };
+  const q = new URLSearchParams({ route: S.route, ...v });
+  [S.stretches, S.hazards, S.network] = await Promise.all([api("/api/stretches?" + q), api("/api/hazards?limit=2000"),
+    api("/api/network?" + new URLSearchParams(v))]);
   if (M) {
-    if (map.getSource("routes")) setData(map, "routes", routesFC());
     updateSources();
     if (!S.fitDone && S.stretches.length) {
       S.fitDone = true;
@@ -413,7 +446,7 @@ async function refresh() {
   $("#b-queue").textContent = active.filter((h) => h.owner?.urgent).length || "";
   $("#b-stretch").textContent = S.stretches.filter((s) => s.status === "red").length || "";
   drawProfile();
-  render();
+  if (!keepPane) render();
 }
 
 function setTab(t, draw = true) {
@@ -440,19 +473,22 @@ function renderQueue(p) {
   list = [...list].sort((a, b) => ((b.owner?.urgent ? 1 : 0) - (a.owner?.urgent ? 1 : 0)) || b.priority - a.priority).slice(0, 80);
   const maxP = Math.max(1, ...active.map((h) => h.priority || 0));
   const chip = (f, label, n) => `<button class="chip ${S.filter === f ? "on" : ""}" data-f="${f}">${label}<b>${n}</b></button>`;
+  const net = S.network.roads.reduce((a, r) => ({ roads: a.roads + 1, km: a.km + r.km, red: a.red + r.red, stretches: a.stretches + r.stretches }),
+    { roads: 0, km: 0, red: 0, stretches: 0 });
   p.innerHTML = `
     <div class="kpis">
       <div class="card kpi ${urgent.length ? "hot" : ""}"><div class="stat">${urgent.length}</div><div class="muted small">urgent now</div></div>
       <div class="card kpi"><div class="stat">${active.filter((h) => h.kind === "dark_vehicle").length}</div><div class="muted small">dark trucks open</div></div>
-      <div class="card kpi"><div class="stat">${S.stretches.filter((s) => s.status === "red").length}<span class="muted small"> / ${S.stretches.length}</span></div><div class="muted small">red stretches</div></div>
+      <div class="card kpi"><div class="stat">${net.red}<span class="muted small"> / ${net.stretches}</span></div><div class="muted small">red stretches, all roads</div></div>
     </div>
+    <div class="small muted">Tamil Nadu pilot: ${net.roads} roads, ${Math.round(net.km).toLocaleString("en-IN")} km watched in 200 m stretches.</div>
     <div class="chips">${chip("all", "All", active.length)}${chip("urgent", "🚨 Urgent", urgent.length)}${Object.entries(kinds).sort((a, b) => b[1] - a[1]).map(([k, n]) => chip(k, `${KIND_ICON[k] || "•"} ${SHORT[k] || k}`, n)).join("")}</div>
     <div class="small muted">Priority = severity × (speed/100)² × reports; urgent patrol items first. Point at a row to find it on the map. <span class="kbd">/</span> searches.</div>
     <div id="list">${list.map((h, i) => `
       <div class="item ${h.owner?.urgent ? "urgent" : ""}" data-id="${h.id}" style="animation-delay:${Math.min(i, 12) * 28}ms">
         <div class="ic ${toneOf(h)}">${KIND_ICON[h.kind] || "•"}</div>
         <div><div class="t">H${h.id} ${esc(h.title)}</div>
-          <div class="s"><span class="pill ${h.status}">${STATUS_TEXT[h.status] || h.status}</span> ${h.reports} report${h.reports === 1 ? "" : "s"} · ${ago(h.created_at)} ago${h.chainage_m != null ? ` · km ${(h.chainage_m / 1000).toFixed(1)}` : ""}</div></div>
+          <div class="s"><span class="pill ${h.status}">${STATUS_TEXT[h.status] || h.status}</span> ${h.reports} report${h.reports === 1 ? "" : "s"} · ${ago(h.created_at)} ago${h.chainage_m != null ? ` · ${esc(roadName(h.route_id))} km ${(h.chainage_m / 1000).toFixed(1)}` : ""}</div></div>
         <div class="prio">${Math.round(h.priority)}<small>priority</small></div>
         <div class="bar" style="width:${((h.priority / maxP) * 100).toFixed(0)}%"></div>
       </div>`).join("") || `<div class="muted">Nothing open in this filter.</div>`}</div>`;
@@ -470,6 +506,7 @@ async function showHazard(id) {
   let h;
   try { h = await api(`/api/hazards/${id}`); } catch (e) { return toast(e.message, "err"); }
   S.selH = id; S.selS = null; selFilters(); cursorAt(null); drawProfile();
+  if (h.route_id) selectRoute(h.route_id, { fit: false, keepPane: true });
   if (M) map.flyTo({ center: [h.lon, h.lat], zoom: Math.max(map.getZoom(), 15.5), speed: 1.3, curve: 1.4, essential: true, padding: padding() });
   setTab("queue", false);
   const p = $("#pane"), tone = toneOf(h), la = h.lat.toFixed(5), lo = h.lon.toFixed(5);
@@ -493,7 +530,7 @@ async function showHazard(id) {
       <a target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination=${la},${lo}">🧭 Directions</a>
     </div>
     <div class="kv small card">
-      <div>Where</div><div>${la}, ${lo}${h.chainage_m != null ? ` · km ${(h.chainage_m / 1000).toFixed(2)}` : ""}</div>
+      <div>Where</div><div>${la}, ${lo}${h.chainage_m != null ? ` · ${esc(roadName(h.route_id))} km ${(h.chainage_m / 1000).toFixed(2)}` : ""}</div>
       <div>Owner</div><div>${esc(h.owner.primary)}${h.owner.also?.length ? `<br><span class="muted">also ${esc(h.owner.also.join(", "))}</span>` : ""}</div>
       <div>Channel</div><div>${esc(h.owner.channel || "-")}</div>
       ${Object.entries(h.attrs).map(([k, v]) => `<div>${esc(k.replace(/_/g, " "))}</div><div>${esc(typeof v === "number" ? +v.toFixed(3) : v)}</div>`).join("")}
@@ -651,11 +688,11 @@ function renderAnalyse(p) {
 // ================================================================= copilot
 function renderCopilot(p) {
   p.innerHTML = `
-    <div class="small muted">Answers only from the ledger and the rules file, with citations. Engine: <b>${S.cfg.copilot_engine === "claude" ? "Claude" : "offline"}</b>${S.cfg.copilot_engine === "claude" ? "" : " (set ANTHROPIC_API_KEY for Claude, Hindi and Odia)"}.</div>
+    <div class="small muted">Answers only from the ledger and the rules file, with citations. Engine: <b>${S.cfg.copilot_engine === "claude" ? "Claude" : "offline"}</b>${S.cfg.copilot_engine === "claude" ? "" : " (set ANTHROPIC_API_KEY for Claude, Tamil and Hindi)"}.</div>
     <div class="chips">${["Which dark trucks are stopped tonight?", "Which stretch has the lowest safe speed?", "Open humps on this road", "What does Rule 104 say about tape?"].map((q) => `<button class="chip sug">${q}</button>`).join("")}</div>
     <div class="chat" id="chat">${S.chat.map((m) => `<div class="msg ${m.q ? "q" : "a"}">${esc(m.text)}${m.cites?.length ? `<div class="small muted">cites: ${m.cites.map(esc).join(", ")}</div>` : ""}${m.note ? `<div class="small muted">${esc(m.note)}</div>` : ""}</div>`).join("")}
       ${S.busy ? '<div class="msg a typing"><span></span><span></span><span></span></div>' : ""}</div>
-    <div class="row"><input id="q" style="flex:1" placeholder="Ask, or 'draft notice for H12'"><select id="lang"><option>English</option><option>Hindi</option><option>Odia</option></select><button class="primary" id="ask">Ask</button></div>`;
+    <div class="row"><input id="q" style="flex:1" placeholder="Ask, or 'draft notice for H12'"><select id="lang"><option>English</option><option>Tamil</option><option>Hindi</option></select><button class="primary" id="ask">Ask</button></div>`;
   const lang = S.lang || "English"; $("#lang").value = lang; $("#lang").onchange = () => (S.lang = $("#lang").value);
   const ask = async (q) => {
     if (!q || S.busy) return;

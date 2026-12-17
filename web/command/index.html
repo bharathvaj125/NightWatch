@@ -8,8 +8,8 @@
 <title>NightProof Command</title>
 <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css"
       integrity="sha384-MinO0mNliZ3vwppuPOUnGa+iq619pfMhLVUXfC4LHwSCvF9H+6P/KO4Q7qBOYV5V" crossorigin="anonymous">
-<link rel="stylesheet" href="/shared/np.css?v=5">
-<link rel="stylesheet" href="command.css?v=4">
+<link rel="stylesheet" href="/shared/np.css?v=7">
+<link rel="stylesheet" href="command.css?v=6">
 </head>
 <body>
 <div id="demo" class="demo-banner" hidden>DEMO DATA: every row below was produced by running NightProof's pipelines on synthetic scenes and simulated drives. It is not a field measurement.</div>
@@ -33,14 +33,14 @@
 <main>
   <div id="mapwrap" class="with-profile">
     <div id="map"></div>
-    <div id="search" role="search">
+    <div id="search" class="np-chrome" role="search">
       <span class="ico">⌕</span>
       <input id="q-search" placeholder="Search hazards, H12, km 14.2 or a place" autocomplete="off" spellcheck="false" aria-label="Search the map">
       <span class="kbd" id="q-kbd">/</span>
       <button id="q-clear" class="ghost" hidden aria-label="Clear">✕</button>
       <div id="q-results" hidden></div>
     </div>
-    <div id="hint" class="small">Right-click the map: safe speed at any point</div>
+    <div id="hint" class="small np-chrome">Right-click the map: safe speed at any point</div>
     <div id="profile">
       <div class="phead">
         <b>Speed profile</b><span class="muted small" id="p-sub"></span>
@@ -63,6 +63,6 @@
 </main>
 <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"
         integrity="sha384-SYKAG6cglRMN0RVvhNeBY0r3FYKNOJtznwA0v7B5Vp9tr31xAHsZC0DqkQ/pZDmj" crossorigin="anonymous"></script>
-<script type="module" src="app.js?v=4"></script>
+<script type="module" src="app.js?v=7"></script>
 </body>
 </html>

@@ -7,9 +7,11 @@ it fixed, never because someone ticked a box.
 from __future__ import annotations
 
 import json
+import math
 import sqlite3
 import threading
 import time
+from collections import OrderedDict
 from pathlib import Path
 
 from .. import config, geo
@@ -39,6 +41,8 @@ CREATE TABLE IF NOT EXISTS roughness (
   route_id TEXT, stretch_index INTEGER, value REAL, class TEXT, ts REAL, source TEXT);
 CREATE INDEX IF NOT EXISTS ix_haz_kind ON hazards(kind, status);
 CREATE INDEX IF NOT EXISTS ix_ev_haz ON evidence(hazard_id);
+CREATE INDEX IF NOT EXISTS ix_speeds_route ON speeds(route_id, night);
+CREATE INDEX IF NOT EXISTS ix_haz_route ON hazards(route_id, status);
 """
 
 STATUSES = ["open", "confirmed", "assigned", "fix_reported", "closed", "reopened", "rejected"]
@@ -65,6 +69,13 @@ class Ledger:
         self.conn.row_factory = sqlite3.Row
         self.conn.executescript(SCHEMA)
         self.conn.commit()
+        self._routes = None  # parsed routes with bounding boxes, rebuilt when a route is added
+        self.cache = OrderedDict()  # derived results keyed by (what, ..., version), least recently used first
+
+    @property
+    def version(self) -> int:
+        """Grows with every row written, so derived results can be cached safely."""
+        return self.conn.total_changes
 
     # ------------------------------------------------------------ routes
     def add_route(self, route: dict, demo: bool = False):
@@ -74,23 +85,43 @@ class Ledger:
                 (route["id"], route["name"], route.get("road_type", "other"), json.dumps(route.get("authority", {})),
                  route.get("posted_kmh"), json.dumps(route["line"]), json.dumps(route.get("lit_ranges", [])), int(demo)))
             self.conn.commit()
+            self._routes = None
+
+    def _load_routes(self):
+        if self._routes is None:
+            rows = self.conn.execute("SELECT * FROM routes ORDER BY rowid").fetchall()
+            out = []
+            for r in rows:
+                line = [tuple(p) for p in json.loads(r["line_json"])]
+                lats, lons = [p[0] for p in line], [p[1] for p in line]
+                out.append(({"id": r["id"], "name": r["name"], "road_type": r["road_type"],
+                             "authority": json.loads(r["authority_json"] or "{}"), "posted_kmh": r["posted_kmh"],
+                             "line": [list(p) for p in line], "lit_ranges": json.loads(r["lit_json"] or "[]"),
+                             "demo": bool(r["demo"])}, line, (min(lats), min(lons), max(lats), max(lons))))
+            self._routes = out
+        return self._routes
 
     def routes(self) -> list:
-        rows = self.conn.execute("SELECT * FROM routes").fetchall()
-        return [{"id": r["id"], "name": r["name"], "road_type": r["road_type"],
-                 "authority": json.loads(r["authority_json"] or "{}"), "posted_kmh": r["posted_kmh"],
-                 "line": json.loads(r["line_json"]), "lit_ranges": json.loads(r["lit_json"] or "[]"),
-                 "demo": bool(r["demo"])} for r in rows]
+        return [dict(r) for r, _, _ in self._load_routes()]
 
     def route(self, route_id):
-        return next((r for r in self.routes() if r["id"] == route_id), None)
+        return next((dict(r) for r, _, _ in self._load_routes() if r["id"] == route_id), None)
 
     def nearest_route(self, lat, lon, max_m=None):
+        """Closest road to a point. Roads whose bounding box is already further
+        away than the best match so far are skipped, so a state-wide network
+        stays fast."""
+        def box_gap(b):
+            dlat = max(b[0] - lat, 0.0, lat - b[2]) * 111320.0
+            dlon = max(b[1] - lon, 0.0, lon - b[3]) * 111320.0 * math.cos(math.radians(lat))
+            return math.hypot(dlat, dlon)
         best = (None, float("inf"), 0.0, 0)
-        for r in self.routes():
-            ch, off, side = geo.project([tuple(p) for p in r["line"]], lat, lon)
+        for r, line, box in sorted(self._load_routes(), key=lambda t: box_gap(t[2])):
+            if box_gap(box) > best[1]:
+                break
+            ch, off, side = geo.project(line, lat, lon)
             if off < best[1]:
-                best = (r, off, ch, side)
+                best = (dict(r), off, ch, side)
         if max_m is not None and best[1] > max_m:
             return None, best[1], None, None
         return best

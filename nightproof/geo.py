@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import math
-from bisect import bisect_left
+from bisect import bisect_left, bisect_right
 from functools import lru_cache
 
 R_EARTH = 6371000.0
@@ -81,6 +81,14 @@ def slice_line(line, start, end):
     pts += [tuple(p) for p, c in zip(line, cum) if start < c < end]
     pts.append(point_at(line, end, cum))
     return pts
+
+
+def slice_by_cum(line, cum, start, end, nd=6):
+    """slice_line for a line whose cumulative distances are already known:
+    O(log n) per slice, so thousands of stretches stay quick."""
+    i0, i1 = bisect_right(cum, start), bisect_left(cum, end)
+    pts = [point_at(line, start, cum)] + list(line[i0:i1]) + [point_at(line, end, cum)]
+    return [[round(p[0], nd), round(p[1], nd)] for p in pts]
 
 
 def resample(line, step):

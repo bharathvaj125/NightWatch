@@ -25,8 +25,37 @@ def _routes():
     return json.loads((DEMO / "routes.json").read_text(encoding="utf-8"))["routes"]
 
 
+def _by_id(routes, rid):
+    return next(r for r in routes if r["id"] == rid)
+
+
+def _line(route):
+    return [tuple(p) for p in route["line"]]
+
+
 def _at(route, km):
-    return geo.point_at([tuple(p) for p in route["line"]], km * 1000)
+    return geo.point_at(_line(route), km * 1000)
+
+
+def _slice(route, km0, km1):
+    return geo.slice_line(_line(route), km0 * 1000, km1 * 1000)
+
+
+# Simulated night drives across Tamil Nadu: (road, from km, to km, source, cruise km/h, humps, potholes,
+# rough (start, end, rms), harsh braking). Chainages are metres from the start of the slice.
+DRIVES = [
+    ("tn-chennai-krishnagiri", 100, 145, "vibration:bus_demo", 72, [6200, 18800, 31500], [9300, 27800],
+     [(14000, 14600, 1.6), (36200, 36800, 3.2)], [24400]),
+    ("tn-madurai-kanyakumari", 120, 150, "vibration:lorry_demo", 70, [5000, 21000], [12000], [(17000, 17800, 2.4)], []),
+    ("tn-chennai-trichy", 150, 175, "vibration:omnibus_demo", 72, [7000], [15500, 20100], [], [11800]),
+    ("tn-salem-coimbatore", 60, 85, "vibration:cab_demo", 70, [4000], [19000], [(11000, 12000, 3.0)], []),
+    ("tn-krishnagiri-salem", 30, 42, "vibration:tanker_demo", 65, [3500], [8200], [], []),
+    ("tn-salem-madurai", 90, 102, "vibration:bus2_demo", 68, [2500, 9000], [], [(5000, 5600, 2.6)], []),
+    ("tn-trichy-madurai", 50, 62, "vibration:van_demo", 66, [6000], [3000], [], []),
+    ("tn-madurai-rameswaram", 60, 72, "vibration:fishvan_demo", 55, [1500, 7500], [10200], [], []),
+    ("tn-trichy-nagapattinam", 40, 52, "vibration:milk_demo", 55, [4500], [2000, 9500], [(6000, 7000, 2.8)], []),
+]
+PATROL_ROUTE, PATROL_KM = "tn-chennai-krishnagiri", 112.0  # scripts/make_demo_assets.py uses the same
 
 
 def _photo(kind, seed):
@@ -68,23 +97,27 @@ def seed_demo(ledger, verbose=True):
     routes = _routes()
     for r in routes:
         ledger.add_route(r, demo=True)
-    nh, rural = routes[0], routes[1]
+    nh = _by_id(routes, PATROL_ROUTE)
+    rural = next(r for r in routes if r["authority"].get("class") == "PMGSY")
 
-    # Vibration: one simulated night drive on each road.
-    d = drive_log([tuple(p) for p in nh["line"]], humps=[6200, 18800, 31500], harsh=[24400], potholes=[9300, 27800],
-                  rough=[(14000, 14600, 1.6), (36200, 36800, 3.2)], cruise_kmh=72, seed=11)
-    services.record_vibration(ledger, d, demo=True, source="vibration:bus_demo")
-    d = drive_log([tuple(p) for p in rural["line"]], humps=[1800, 6400], potholes=[3300, 3420, 8100],
-                  rough=[(2900, 4100, 3.2), (7600, 8600, 1.7)], cruise_kmh=40, seed=12)
+    # Vibration: simulated night drives on each corridor and the village road.
+    for k, (rid, a, b, source, kmh, humps, pots, rough, harsh) in enumerate(DRIVES):
+        d = drive_log(_slice(_by_id(routes, rid), a, b), humps=humps, harsh=harsh, potholes=pots, rough=rough,
+                      cruise_kmh=kmh, seed=11 + k)
+        services.record_vibration(ledger, d, demo=True, source=source)
+    d = drive_log(_line(rural), humps=[1800, 6400], potholes=[3300, 3420, 8100],
+                  rough=[(2900, 4100, 3.2), (7600, 8600, 1.7)], cruise_kmh=40, seed=40)
     services.record_vibration(ledger, d, demo=True, source="vibration:milkvan_demo")
 
-    # Anonymous night speeds (stand-in for tracker / app averages).
+    # Anonymous night speeds on every stretch (stand-in for tracker / app averages).
     rng = np.random.default_rng(5)
-    rows = []
-    n_st = int(geo.cumulative([tuple(p) for p in nh["line"]])[-1] // config.STRETCH_M) + 1
-    for i in range(n_st):
-        for v in rng.normal(74, 9, 25):
-            rows.append(("nh16", i, float(max(30, v)), time.time(), 1))
+    rows, now = [], time.time()
+    for r in routes:
+        n_st = int(geo.cumulative(_line(r))[-1] // config.STRETCH_M) + 1
+        mean = 74 if r["road_type"] == "four_lane" else (60 if (r.get("posted_kmh") or 50) >= 60 else 44)
+        for i in range(n_st):
+            for v in rng.normal(mean, 9, 12):
+                rows.append((r["id"], i, float(max(25, v)), now, 1))
     ledger.add_speeds(rows)
 
     # Patrol: cached result of the synthetic patrol clip (scripts/make_demo_assets.py).
@@ -97,9 +130,9 @@ def seed_demo(ledger, verbose=True):
                 v["snapshot_jpg"] = snap.read_bytes()
         services.record_patrol(ledger, res, demo=True, source="patrol:demo_clip")
 
-    # Tape checks at a truck lay-by on NH-16 (synthetic rear photos).
+    # Tape checks at a truck lay-by on NH-48 near Vellore (synthetic rear photos).
     from .vision import check_vehicle
-    lay = _at(nh, 21.3)
+    lay = _at(nh, 121.3)
     for i, (tape, cover) in enumerate([("fake", 0.9), ("none", 0.0), ("genuine", 0.4)]):
         nf, fl, _ = rear_scene(tape=tape, cover=cover, seed=40 + i)
         r = check_vehicle(fl, nf)
@@ -111,8 +144,12 @@ def seed_demo(ledger, verbose=True):
     keys = [ec.generate_private_key(ec.SECP256R1()) for _ in range(3)]
     reports = [("damaged_road", _at(rural, 3.36), "Big pit after the culvert, bikes fall at night", 0),
                ("damaged_road", _at(rural, 3.37), "Same pit, still not filled", 1),
-               ("missing_sign", _at(nh, 30.2), "Speed breaker sign knocked down", 2),
-               ("obstruction", _at(nh, 38.9), "Sand heap on the left lane, no reflector", 0)]
+               ("missing_sign", _at(nh, 130.2), "Speed breaker sign knocked down", 2),
+               ("obstruction", _at(nh, 138.9), "Sand heap on the left lane, no reflector", 0),
+               ("obstruction", _at(_by_id(routes, "tn-madurai-rameswaram"), 96.4), "Fishing nets and boxes left on the shoulder", 1),
+               ("damaged_road", _at(_by_id(routes, "tn-trichy-nagapattinam"), 71.8), "Road edge broken near the bridge", 2),
+               ("missing_sign", _at(_by_id(routes, "tn-salem-madurai"), 150.5), "Curve warning board missing", 0),
+               ("obstruction", _at(_by_id(routes, "tn-chennai-trichy"), 60.2), "Broken-down lorry, no triangle", 1)]
     for k, (kind, (lat, lon), note, who) in enumerate(reports):
         img = _photo(kind, k)
         meta = _signed_meta(img, lat, lon, kind, keys[who])
@@ -123,7 +160,7 @@ def seed_demo(ledger, verbose=True):
                           attrs={"note": note, "trust": chk["weight"]})
 
     # Show the loop: one pothole fixed and verified by a later drive.
-    pots = [h for h in ledger.hazards(kind="pothole") if h["route_id"] == "nh16"]
+    pots = [h for h in ledger.hazards(kind="pothole") if h["route_id"] == nh["id"]]
     if pots:
         h = pots[-1]
         ledger.set_status(h["id"], "assigned", "officer:demo", "work order issued")

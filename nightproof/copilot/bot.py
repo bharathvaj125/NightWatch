@@ -5,7 +5,7 @@ Answers only from the hazard ledger and the rules file, cites what it used
 guess. Two engines:
   - offline: deterministic intent matching (always available, used in tests),
   - Claude: when Anthropic credentials are available, Claude writes the answer
-    from the same retrieved context, in English, Hindi or Odia.
+    from the same retrieved context, in English, Tamil or Hindi.
 """
 from __future__ import annotations
 
@@ -211,5 +211,5 @@ class Copilot:
                 return out
         out = self.offline(q, ctx)
         if lang.lower() not in ("english", "en"):
-            out["note"] = "Offline mode answers in English; Hindi and Odia need the Claude engine."
+            out["note"] = "Offline mode answers in English; Tamil and Hindi need the Claude engine."
         return out

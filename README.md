@@ -25,7 +25,7 @@ Four parts, one ledger:
 | **Drive** (`/drive/`) | drivers, fleets | Navigation-style 3D map that follows the car (heading up); banner counting down to the next hazard; legal, posted and *safe-tonight* speed signs; voice warning of dark trucks, humps and potholes; self-check of your own rear with the phone torch; records road roughness from a bus or van | working |
 | **Report** (`/report/`) | citizens | In-app photo only, signed on the phone with location and time; map of open hazards already reported nearby; offline queue; a tracker for each report (reported, assigned, fix reported, verified fixed) | working |
 | **Watch** (patrol dashcam, vibration uploads) | NHAI patrol, RTO, transport fleets | Finds stopped heavy vehicles that return little light from a night dashcam clip; finds humps, potholes and rough road from phone motion | working on recorded data |
-| **Command** (`/command/`) | NHAI, police, PWD, RTO | Vector map (night, day, satellite; 3D tilt; clustering; heatmap) of stretches coloured by safe speed vs posted; search for hazards, km or places; right-click anywhere for the safe speed there; speed profile along the road; action queue; evidence; owner routing; draft notices; verify-to-close; before/after proof; officer copilot | working |
+| **Command** (`/command/`) | NHAI, TN Highways, TN Police, RTO | Google-style vector map of every Tamil Nadu pilot road (map, satellite, night; 3D tilt; small markers that group when zoomed out; heatmap), coloured by safe speed vs posted like traffic lines; search for hazards, km or places; right-click anywhere for the safe speed there; speed profile along the road; action queue; evidence; owner routing; draft notices; verify-to-close; before/after proof; officer copilot | working |
 
 ### The 16 features and how far each is built
 
@@ -43,7 +43,7 @@ Four parts, one ledger:
 | 10 | Before / after proof per stretch | prototype |
 | 11 | eDAR crash linking | deck only (needs MoRTH data access) |
 | 12 | Fleet and insurer scoring | deck only |
-| 13 | Officer copilot with citations (English offline; Hindi and Odia with Claude) | prototype |
+| 13 | Officer copilot with citations (English offline; Tamil and Hindi with Claude) | prototype |
 | 14 | Toll-plaza and weighbridge camera mode | deck only |
 | 15 | Challan integration under Rule 167A | deck only |
 | 16 | Driver voice alerts | prototype |
@@ -102,8 +102,11 @@ python app.py
 Open http://localhost:8000 for the **story page**: an animated night road where you can swap genuine and fake tape,
 a "will you stop in time?" simulator, the plate-as-ruler demo with a live score gauge, live ledger counters and the
 explainer video. From there: http://localhost:8000/command/, http://localhost:8000/drive/ and http://localhost:8000/report/.
-On the first start the app builds a **DEMO** ledger (≈ 20 s) by running the real pipelines on synthetic inputs
-along a 45 km NH-16 section and a rural road; every demo row is flagged and the screens show a DEMO banner.
+On the first start the app builds a **DEMO** ledger (≈ 45 s) by running the real pipelines on synthetic inputs
+across Tamil Nadu: nine highway corridors (NH-48 Chennai–Krishnagiri, NH-44 to Salem, Madurai and Kanyakumari, GST Road to
+Tiruchirappalli, NH-544 to Coimbatore, NH-87 to Rameswaram, NH-83 to Nagapattinam and more, about 1,800 km in 9,000 stretches
+of 200 m) and a village road near Krishnagiri. Every demo row is flagged and the screens show a DEMO banner.
+`python scripts/make_tn_routes.py` rebuilds the road geometry.
 Set `NIGHTPROOF_DEMO=0` to start empty.
 
 Phones: the camera, torch and motion sensors need HTTPS. On the same Wi-Fi, run `python app.py --https` and open
@@ -127,7 +130,7 @@ python scripts/make_explainer.py    # render the 53-second explainer video (need
 python scripts/calibrate.py data/samples/calibration/
 ```
 
-Copilot in Claude mode (Hindi and Odia answers, free-form questions): `ant auth login` or set
+Copilot in Claude mode (Tamil and Hindi answers, free-form questions): `ant auth login` or set
 `ANTHROPIC_API_KEY`, then restart. Without credentials it answers offline from fixed intents. Either way it answers
 only from the ledger and `rules/rules.md`, cites [H12] and rule codes, and says "No data" rather than guess.
 
@@ -173,7 +176,7 @@ table fills in from `data/samples/labels.csv`.
 - **Phone mounting.** Vibration needs a fixed phone; a phone loose in a pocket gives false humps.
 - **Content check skipped.** Photo checks prove a photo is fresh and from the spot, not that it shows a hazard;
   an image model is the next step.
-- **Owner routing** uses an illustrative directory; a real pilot needs NHAI PIU, PWD division and PMGSY package data.
+- **Owner routing** uses an illustrative Tamil Nadu directory (NHAI units, TN Highways, TNRRDA, TN Highway Patrol, RTO); a real pilot needs NHAI PIU, Highways division and PMGSY package data.
 
 ## 7. Rules it builds on
 
@@ -203,7 +206,7 @@ data/ results/ docs/   samples, demo data, metrics, work plan
 
 ## Credits
 
-OpenCV, NumPy, Pillow, FastAPI, Uvicorn, cryptography, MapLibre GL JS, OpenFreeMap and OpenMapTiles (vector map tiles),
+OpenCV, NumPy, Pillow, FastAPI, Uvicorn, cryptography, MapLibre GL JS, CARTO basemaps (Voyager and Dark Matter vector tiles),
 OpenStreetMap contributors (map data), Esri World Imagery (satellite view), Photon by komoot (place search; the
 text typed into the Command search box is sent to it), OSRM (route geometry). Optional: Claude by Anthropic for the copilot. Figures from MoRTH, IRC, FHWA and the
 Noida reflectivity tests are cited in `rules/rules.md` and the team's research document.

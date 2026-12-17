@@ -97,11 +97,12 @@ def test_api_smoke(tmp_path, monkeypatch):
     monkeypatch.setenv("NIGHTPROOF_LLM", "0")
     from nightproof.server import create_app
     app = create_app(tmp_path / "api.db", seed=False)
-    routes = json.loads((config.DATA / "demo" / "routes.json").read_text())["routes"]
-    app.state.ledger.add_route(routes[1])
+    routes = json.loads((config.DATA / "demo" / "routes.json").read_text(encoding="utf-8"))["routes"]
+    routes = [r for r in routes if r["authority"].get("class") == "PMGSY"]  # the short village road
+    app.state.ledger.add_route(routes[0])
     c = TestClient(app)
     assert c.get("/api/config").status_code == 200
-    st = c.get("/api/stretches", params={"route": routes[1]["id"]}).json()
+    st = c.get("/api/stretches", params={"route": routes[0]["id"]}).json()
     assert len(st) > 10
     lat, lon = st[5]["line"][0]
     assert c.get("/api/advice", params={"lat": lat, "lon": lon}).json()["on_route"]

@@ -4,11 +4,14 @@
 import { KIND_ICON } from "/shared/api.js?v=4";
 
 export const ML = window.maplibregl;
-export const COLORS = { red: "#f0484a", amber: "#f5a524", green: "#3ccf6e", grey: "#6b7785", blue: "#4aa8ff" };
+// Google's own palette: traffic green / orange / red, link blue.
+export const COLORS = { red: "#ea4335", amber: "#f57c00", green: "#34a853", grey: "#80868b", blue: "#1a73e8" };
 
-const OFM = "https://tiles.openfreemap.org/styles/";
-const GLYPHS = "https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf";
-export const FONT = ["Noto Sans Regular"];
+// CARTO basemaps (free, no key). Voyager is the clean light map that looks most like Google Maps.
+const CARTO = "https://basemaps.cartocdn.com/gl/";
+const GLYPHS = "https://tiles.basemaps.cartocdn.com/fonts/{fontstack}/{range}.pbf";
+export const FONT = ["Montserrat Medium", "Open Sans Regular", "Noto Sans Regular", "Noto Sans CJK JP Regular"];
+export const FONT_BOLD = ["Montserrat SemiBold", "Open Sans Bold", "Noto Sans Regular", "Noto Sans CJK JP Regular"];
 
 const esri = (p) => `https://server.arcgisonline.com/ArcGIS/rest/services/${p}/MapServer/tile/{z}/{y}/{x}`;
 const SATELLITE = {
@@ -27,10 +30,12 @@ const SATELLITE = {
 };
 
 export const BASEMAPS = {
-  night: { label: "Night", style: OFM + "dark", dark: true, swatch: "radial-gradient(circle at 30% 30%,#3a4656,#0c0c0c)" },
-  day: { label: "Day", style: OFM + "liberty", dark: false, swatch: "radial-gradient(circle at 30% 30%,#fff,#a9d3df)" },
+  map: { label: "Map", style: CARTO + "voyager-gl-style/style.json", dark: false, swatch: "linear-gradient(135deg,#f5f1e8 0 45%,#fbd38d 45% 52%,#f5f1e8 52% 70%,#aad3df 70%)" },
   satellite: { label: "Satellite", style: SATELLITE, dark: true, swatch: "radial-gradient(circle at 30% 30%,#7d8f5a,#24331d)" },
+  night: { label: "Night", style: CARTO + "dark-matter-gl-style/style.json", dark: true, swatch: "radial-gradient(circle at 30% 30%,#3a4656,#0c0c0c)" },
 };
+export const savedBase = (fallback = "map") => (BASEMAPS[localStorage.np_map] ? localStorage.np_map : fallback);
+export function rememberBase(name) { localStorage.np_map = name; document.body.classList.toggle("map-dark", !!BASEMAPS[name]?.dark); }
 
 export const ll = ([lat, lon]) => [lon, lat];
 export const fc = (features) => ({ type: "FeatureCollection", features });
@@ -61,26 +66,39 @@ export function hazardFC(hazards) {
   })));
 }
 
-// A Google-style teardrop pin with the hazard's icon, drawn once per kind and colour.
+const EMOJI_FONT = '"Segoe UI Emoji","Apple Color Emoji","Noto Color Emoji",system-ui,sans-serif';
+
+// The one big marker: a Google-style teardrop, used only for the selected hazard.
 export function pinImage(emoji, color) {
-  const r = 2, W = 34 * r, H = 44 * r, cx = W / 2, cy = 16 * r, R = 14.5 * r;
+  const r = 2, W = 28 * r, H = 38 * r, cx = W / 2, cy = 13 * r, R = 11.5 * r;
   const c = document.createElement("canvas"); c.width = W; c.height = H;
   const g = c.getContext("2d");
-  g.fillStyle = "rgba(0,0,0,.35)"; g.beginPath(); g.ellipse(cx, H - 3 * r, 6 * r, 2.2 * r, 0, 0, 7); g.fill();
-  g.beginPath(); g.moveTo(cx, H - 4 * r);
-  g.bezierCurveTo(cx - 4 * r, cy + R * 0.95, cx - R, cy + R * 0.6, cx - R, cy);
+  g.fillStyle = "rgba(0,0,0,.25)"; g.beginPath(); g.ellipse(cx, H - 2.5 * r, 4.5 * r, 1.6 * r, 0, 0, 7); g.fill();
+  g.beginPath(); g.moveTo(cx, H - 3 * r);
+  g.bezierCurveTo(cx - 3 * r, cy + R * 0.95, cx - R, cy + R * 0.6, cx - R, cy);
   g.arc(cx, cy, R, Math.PI, 0);
-  g.bezierCurveTo(cx + R, cy + R * 0.6, cx + 4 * r, cy + R * 0.95, cx, H - 4 * r);
+  g.bezierCurveTo(cx + R, cy + R * 0.6, cx + 3 * r, cy + R * 0.95, cx, H - 3 * r);
   g.closePath();
-  g.fillStyle = color; g.fill(); g.lineWidth = 2 * r; g.strokeStyle = "rgba(255,255,255,.95)"; g.stroke();
-  g.beginPath(); g.arc(cx, cy, R - 4 * r, 0, 7); g.fillStyle = "#0b0f14"; g.fill();
-  g.font = `${14 * r}px "Segoe UI Emoji","Apple Color Emoji","Noto Color Emoji",system-ui,sans-serif`;
-  g.textAlign = "center"; g.textBaseline = "middle"; g.fillStyle = "#fff"; g.fillText(emoji, cx, cy + r);
+  g.fillStyle = color; g.fill(); g.lineWidth = 1.5 * r; g.strokeStyle = "rgba(0,0,0,.18)"; g.stroke();
+  g.beginPath(); g.arc(cx, cy, R - 3 * r, 0, 7); g.fillStyle = "#fff"; g.fill();
+  g.font = `${11 * r}px ${EMOJI_FONT}`; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText(emoji, cx, cy + r);
   return g.getImageData(0, 0, W, H);
 }
 
+// Small round badge with the hazard's icon, shown only when zoomed in close.
+export function badgeImage(emoji, color) {
+  const r = 2, S = 22 * r, h = S / 2;
+  const c = document.createElement("canvas"); c.width = c.height = S;
+  const g = c.getContext("2d");
+  g.beginPath(); g.arc(h, h + 0.6 * r, h - 1.2 * r, 0, 7); g.fillStyle = "rgba(0,0,0,.22)"; g.fill();
+  g.beginPath(); g.arc(h, h, h - 1.5 * r, 0, 7); g.fillStyle = "#fff"; g.fill();
+  g.beginPath(); g.arc(h, h, h - 3.2 * r, 0, 7); g.fillStyle = color; g.fill();
+  g.font = `${10.5 * r}px ${EMOJI_FONT}`; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText(emoji, h, h + 0.8 * r);
+  return g.getImageData(0, 0, S, S);
+}
+
 // Two rings that expand and fade, like a hazard light. Re-drawn every frame by MapLibre.
-export function pulsingDot(map, rgb = "240,72,74", size = 96) {
+export function pulsingDot(map, rgb = "234,67,53", size = 56) {
   return {
     width: size, height: size, data: new Uint8Array(size * size * 4),
     onAdd() { const c = document.createElement("canvas"); c.width = c.height = size; this.ctx = c.getContext("2d", { willReadFrequently: true }); },
@@ -88,8 +106,8 @@ export function pulsingDot(map, rgb = "240,72,74", size = 96) {
       const t = (performance.now() % 1800) / 1800, g = this.ctx, h = size / 2;
       g.clearRect(0, 0, size, size);
       for (const k of [t, (t + 0.5) % 1]) {
-        g.beginPath(); g.arc(h, h, h * 0.22 + h * 0.74 * k, 0, 7);
-        g.strokeStyle = `rgba(${rgb},${(1 - k) * 0.95})`; g.lineWidth = 4; g.stroke();
+        g.beginPath(); g.arc(h, h, h * 0.3 + h * 0.66 * k, 0, 7);
+        g.strokeStyle = `rgba(${rgb},${(1 - k) * 0.8})`; g.lineWidth = 2.5; g.stroke();
       }
       this.data = g.getImageData(0, 0, size, size).data;
       map.triggerRepaint();
@@ -98,12 +116,12 @@ export function pulsingDot(map, rgb = "240,72,74", size = 96) {
   };
 }
 
-// Pins are created on demand: icon-image "pin-<kind>-<tone>" draws itself the first time it is needed.
+// Markers are created on demand: icon-image "pin-<kind>-<tone>" / "badge-<kind>-<tone>" draws itself the first time.
 export function installImages(map, { pulse = true } = {}) {
   map.on("styleimagemissing", (e) => {
     if (map.hasImage(e.id)) return;
-    const m = /^pin-([a-z_]+)-([a-z]+)$/.exec(e.id);
-    if (m) map.addImage(e.id, pinImage(KIND_ICON[m[1]] || "•", COLORS[m[2]] || COLORS.grey), { pixelRatio: 2 });
+    const m = /^(pin|badge)-([a-z_]+)-([a-z]+)$/.exec(e.id);
+    if (m) map.addImage(e.id, (m[1] === "pin" ? pinImage : badgeImage)(KIND_ICON[m[2]] || "•", COLORS[m[3]] || COLORS.grey), { pixelRatio: 2 });
     else if (e.id === "pulse" && pulse) map.addImage("pulse", pulsingDot(map), { pixelRatio: 2 });
   });
 }
@@ -111,18 +129,22 @@ export function installImages(map, { pulse = true } = {}) {
 // Our lines go under the basemap's place labels, the way Google keeps town names readable.
 export function labelAnchor(map) {
   const ls = map.getStyle().layers;
-  return (ls.find((l) => l.type === "symbol") || ls.find((l) => l.id === "labels"))?.id;
+  // The first label above the last road / area layer (some styles put a water label low in the stack).
+  const lastShape = ls.findLastIndex((l) => l.type === "line" || l.type === "fill" || l.type === "fill-extrusion");
+  return (ls.slice(lastShape + 1).find((l) => l.type === "symbol") || ls.find((l) => l.id === "labels"))?.id;
 }
 
 export function setData(map, id, data) { const s = map.getSource(id); if (s) s.setData(data); }
 
-// 3D buildings for vector basemaps (the Day style already has its own).
+// 3D buildings, extruded from the basemap's own building footprints.
 export function add3dBuildings(map, dark) {
-  if (!map.getSource("openmaptiles") || map.getLayer("building-3d") || map.getLayer("np-bld")) return;
-  map.addLayer({ id: "np-bld", type: "fill-extrusion", source: "openmaptiles", "source-layer": "building", minzoom: 14,
-    paint: { "fill-extrusion-color": dark ? "#202b38" : "#d9d3c9", "fill-extrusion-opacity": 0.85,
-      "fill-extrusion-height": ["coalesce", ["get", "render_height"], 8],
-      "fill-extrusion-base": ["coalesce", ["get", "render_min_height"], 0] } }, labelAnchor(map));
+  if (map.getLayer("np-bld")) return;
+  const b = map.getStyle().layers.find((l) => l.type === "fill" && /building/.test(l.id) && l["source-layer"]);
+  if (!b) return;
+  map.addLayer({ id: "np-bld", type: "fill-extrusion", source: b.source, "source-layer": b["source-layer"], minzoom: 14,
+    paint: { "fill-extrusion-color": dark ? "#2a3440" : "#e6dfd4", "fill-extrusion-opacity": 0.9,
+      "fill-extrusion-height": ["coalesce", ["get", "render_height"], ["get", "height"], 9],
+      "fill-extrusion-base": ["coalesce", ["get", "render_min_height"], ["get", "min_height"], 0] } }, labelAnchor(map));
 }
 
 // Bottom-left "Layers" button with basemap thumbnails and overlay switches.
@@ -147,7 +169,7 @@ export class LayersControl {
   }
   paint() {
     // Like Google: the button previews the map type you would switch to.
-    this.el.querySelector(".np-layers-btn .np-sw").style.background = BASEMAPS[this.base === "satellite" ? "night" : "satellite"].swatch;
+    this.el.querySelector(".np-layers-btn .np-sw").style.background = BASEMAPS[this.base === "satellite" ? "map" : "satellite"].swatch;
     this.el.querySelectorAll("[data-b]").forEach((b) => b.classList.toggle("on", b.dataset.b === this.base));
   }
   onRemove() { this.el.remove(); }

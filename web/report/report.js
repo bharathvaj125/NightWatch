@@ -1,5 +1,5 @@
 import { api, form, $, esc, ago, KIND_ICON, toast, fmtDist } from "/shared/api.js?v=4";
-import { ML, COLORS, BASEMAPS, fc, hazardFC, installImages, setData, circle } from "/shared/map.js?v=4";
+import { ML, COLORS, BASEMAPS, fc, hazardFC, installImages, setData, circle, savedBase, rememberBase } from "/shared/map.js?v=7";
 import { signReport, reporterId } from "/shared/sign.js";
 
 const st = { kind: null, stream: null, blob: null, meta: null, motion: [], sent: false, hazards: null };
@@ -89,7 +89,8 @@ async function showMap(lat, lon, acc) {
     map.jumpTo({ center: me, zoom: near.length ? 15 : 16 });
   };
   if (map) return draw();
-  map = new ML.Map({ container: "rmap", style: BASEMAPS.night.style, center: me, zoom: 15.5, attributionControl: false, interactive: true, dragRotate: false });
+  const base = savedBase("map"); rememberBase(base);
+  map = new ML.Map({ container: "rmap", style: BASEMAPS[base].style, center: me, zoom: 15.5, attributionControl: false, interactive: true, dragRotate: false });
   map.addControl(new ML.AttributionControl({ compact: true }), "bottom-right");
   installImages(map, { pulse: false });
   map.on("load", () => {
@@ -99,7 +100,7 @@ async function showMap(lat, lon, acc) {
     map.addSource("hz", { type: "geojson", data: fc([]) });
     map.addLayer({ id: "acc", type: "fill", source: "acc", paint: { "fill-color": COLORS.blue, "fill-opacity": 0.15 } });
     map.addLayer({ id: "acc-l", type: "line", source: "acc", paint: { "line-color": COLORS.blue, "line-opacity": 0.5 } });
-    map.addLayer({ id: "hz", type: "symbol", source: "hz", layout: { "icon-image": ["concat", "pin-", ["get", "kind"], "-", ["get", "tone"]], "icon-anchor": "bottom", "icon-allow-overlap": true, "icon-size": 0.85 } });
+    map.addLayer({ id: "hz", type: "symbol", source: "hz", layout: { "icon-image": ["concat", "badge-", ["get", "kind"], "-", ["get", "tone"]], "icon-allow-overlap": true, "icon-size": 0.9 } });
     map.addLayer({ id: "me", type: "circle", source: "me", paint: { "circle-radius": 8, "circle-color": COLORS.blue, "circle-stroke-color": "#fff", "circle-stroke-width": 3 } });
     draw();
   });

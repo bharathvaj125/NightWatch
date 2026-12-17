@@ -1,11 +1,16 @@
 import { api, form, $, esc, KIND_ICON, toast, fmtDist, gauge, animateGauges } from "/shared/api.js?v=4";
-import { ML, COLORS, BASEMAPS, ll, fc, stretchFC, hazardFC, installImages, labelAnchor, setData, boundsOf } from "/shared/map.js?v=4";
+import { ML, COLORS, BASEMAPS, ll, fc, hazardFC, installImages, labelAnchor, setData, boundsOf, savedBase, rememberBase } from "/shared/map.js?v=7";
 
 const st = { watch: null, sim: null, spoken: new Set(), last: 0, pos: null, speed: null, heading: null, rec: null,
-  adv: null, advPos: null, routes: [], stretches: [], hazards: [], fitted: false, banner: "" };
+  adv: null, advPos: null, routes: [], segments: [], hazards: [], fitted: false, banner: "" };
+const SIM_ROUTE = "tn-chennai-krishnagiri", SIM_FROM_M = 108000; // NH-48 near Vellore: humps, a pothole, two dark trucks
 const nav = { active: false, follow: true, cur: null, from: null, to: null, t0: 0, dur: 600, last: 0, followAt: 0, loop: false };
 const ROUND = { "line-cap": "round", "line-join": "round" };
-const zw = (a, b, c) => ["interpolate", ["exponential", 1.5], ["zoom"], 9, a, 13, b, 17, c];
+const zw = (a, b, c) => ["interpolate", ["exponential", 1.5], ["zoom"], 7, a, 13, b, 17, c];
+const TONE_COLOR = ["match", ["get", "tone"], "red", COLORS.red, "amber", COLORS.amber, "green", COLORS.green, COLORS.grey];
+// All roads as runs of same-coloured stretches (from /api/network): light enough for a phone.
+const segFC = () => fc(st.segments.map((g) => ({ type: "Feature", properties: { status: g.status }, geometry: { type: "LineString", coordinates: g.line.map(ll) } })));
+const allBounds = () => boundsOf(st.routes.flatMap((r) => r.line.map(ll)));
 let map = null, puck = null;
 
 async function init() {
@@ -35,7 +40,10 @@ async function init() {
 // ------------------------------------------------------------------ map
 function setupMap() {
   if (!ML) { $("#nmap").innerHTML = '<div class="nomap">The map needs internet the first time. Speeds and voice alerts still work.</div>'; return; }
-  map = new ML.Map({ container: "nmap", style: BASEMAPS.night.style, center: [85.55, 20.1], zoom: 10, attributionControl: false, maxPitch: 70, fadeDuration: 100 });
+  const base = savedBase("map"); rememberBase(base);
+  map = new ML.Map({ container: "nmap", style: BASEMAPS[base].style, center: [78.6, 10.9], zoom: 6.2, attributionControl: false, maxPitch: 70, fadeDuration: 100 });
+  map.__dark = BASEMAPS[base].dark;
+  window.npMap = map; // handy from the browser console
   map.addControl(new ML.AttributionControl({ compact: true }), "bottom-right");
   installImages(map, { pulse: false });
   map.on("style.load", () => { addLayers(); paintRoad(); });
@@ -44,32 +52,35 @@ function setupMap() {
   map.on("dragstart", breakFollow);
   map.on("rotatestart", (e) => { if (e.originalEvent) breakFollow(); });
   const el = document.createElement("div"); el.className = "puck";
-  el.innerHTML = `<svg viewBox="0 0 40 40" width="40" height="40"><circle cx="20" cy="20" r="18" fill="#4aa8ff30"/>
-    <path d="M20 5 L32 32 L20 25.5 L8 32 Z" fill="#4aa8ff" stroke="#fff" stroke-width="2.6" stroke-linejoin="round"/></svg>`;
+  el.innerHTML = `<svg viewBox="0 0 40 40" width="40" height="40"><circle cx="20" cy="20" r="18" fill="#1a73e826"/>
+    <path d="M20 5 L32 32 L20 25.5 L8 32 Z" fill="#1a73e8" stroke="#fff" stroke-width="2.6" stroke-linejoin="round"/></svg>`;
   puck = new ML.Marker({ element: el, rotationAlignment: "map", pitchAlignment: "map" });
 }
 
 function addLayers() {
-  const before = labelAnchor(map);
-  map.addSource("st", { type: "geojson", data: stretchFC(st.stretches) });
+  const before = labelAnchor(map), dark = map.__dark;
+  map.addSource("st", { type: "geojson", data: segFC() });
   map.addSource("hz", { type: "geojson", data: hazardFC(st.hazards.filter((h) => h.status !== "closed")) });
   map.addSource("next", { type: "geojson", data: fc([]) });
-  map.addLayer({ id: "st-case", type: "line", source: "st", layout: ROUND, paint: { "line-color": "#000", "line-opacity": 0.8, "line-width": zw(7, 13, 32) } }, before);
+  // Navigation look: clear road blue, orange and red only where the safe speed drops.
+  map.addLayer({ id: "st-case", type: "line", source: "st", layout: ROUND,
+    paint: { "line-color": dark ? "#000" : "#fff", "line-opacity": dark ? 0.75 : 1, "line-width": zw(3, 11, 26) } }, before);
   map.addLayer({ id: "st-line", type: "line", source: "st", layout: ROUND,
-    paint: { "line-color": ["match", ["get", "status"], "red", COLORS.red, "amber", COLORS.amber, "#3b8cff"], "line-width": zw(4, 9, 24) } }, before);
+    paint: { "line-color": ["match", ["get", "status"], "red", COLORS.red, "amber", COLORS.amber, COLORS.blue], "line-width": zw(1.6, 7, 18) } }, before);
   map.addLayer({ id: "next", type: "circle", source: "next",
-    paint: { "circle-radius": 24, "circle-color": "rgba(240,72,74,.22)", "circle-stroke-color": COLORS.red, "circle-stroke-width": 3 } });
-  map.addLayer({ id: "hz", type: "symbol", source: "hz",
-    layout: { "icon-image": ["concat", "pin-", ["get", "kind"], "-", ["get", "tone"]], "icon-anchor": "bottom", "icon-allow-overlap": true,
-      "icon-size": ["interpolate", ["linear"], ["zoom"], 10, 0.6, 16, 1], "icon-pitch-alignment": "viewport" } });
+    paint: { "circle-radius": 15, "circle-color": "rgba(234,67,53,.18)", "circle-stroke-color": COLORS.red, "circle-stroke-width": 2.5 } });
+  map.addLayer({ id: "hz-dot", type: "circle", source: "hz", maxzoom: 14,
+    paint: { "circle-radius": ["interpolate", ["linear"], ["zoom"], 8, 3.5, 14, 6], "circle-color": TONE_COLOR, "circle-stroke-color": "#fff", "circle-stroke-width": 1.5 } });
+  map.addLayer({ id: "hz", type: "symbol", source: "hz", minzoom: 14,
+    layout: { "icon-image": ["concat", "badge-", ["get", "kind"], "-", ["get", "tone"]], "icon-allow-overlap": true,
+      "icon-size": ["interpolate", ["linear"], ["zoom"], 14, 0.85, 17, 1.05], "icon-pitch-alignment": "viewport" } });
 }
 
 async function loadRoad() {
   try {
     if (!st.routes.length) st.routes = await api("/api/routes");
-    const night = isNight();
-    const lists = await Promise.all(st.routes.map((r) => api("/api/stretches?" + new URLSearchParams({ route: r.id, vehicle: $("#veh").value, night }))));
-    st.stretches = lists.flat();
+    const net = await api("/api/network?" + new URLSearchParams({ vehicle: $("#veh").value, night: isNight() }));
+    st.segments = net.segments;
     st.hazards = await api("/api/hazards");
     paintRoad();
   } catch { /* offline: speeds still come from /api/advice when back */ }
@@ -77,9 +88,9 @@ async function loadRoad() {
 
 function paintRoad() {
   if (!map?.getSource("st")) return;
-  setData(map, "st", stretchFC(st.stretches));
+  setData(map, "st", segFC());
   setData(map, "hz", hazardFC(st.hazards.filter((h) => h.status !== "closed")));
-  if (!nav.active && !st.fitted && st.routes.length) { st.fitted = true; map.fitBounds(boundsOf(st.routes[0].line.map(ll)), { padding: pad(), duration: 0 }); }
+  if (!nav.active && !st.fitted && st.routes.length) { st.fitted = true; map.fitBounds(allBounds(), { padding: pad(), duration: 0 }); }
 }
 
 const sheetH = () => $("#sheet").offsetHeight;
@@ -161,7 +172,7 @@ function setBanner(cls, ico, big, text) {
 // Distance to the next hazard counts down between server lookups, from how far the car has moved.
 function banner() {
   const a = st.adv;
-  if (!a) { setNext(null); return setBanner("calm", nav.active ? "📡" : "🛣", nav.active ? "Finding your road" : "Ready", nav.active ? "Looking up the road you are on" : "Start GPS, or Simulate the NH-16 demo at night"); }
+  if (!a) { setNext(null); return setBanner("calm", nav.active ? "📡" : "🛣", nav.active ? "Finding your road" : "Ready", nav.active ? "Looking up the road you are on" : "Start GPS, or Simulate a night drive on NH-48 near Vellore"); }
   if (!a.on_route) { setNext(null); $("#next").hidden = true; return setBanner("calm", "📍", "Off the pilot roads", a.message || ""); }
   const moved = st.advPos && st.pos ? hav(st.advPos, st.pos) : 0;
   const al = (a.alerts || []).map((x) => ({ ...x, d: Math.max(0, x.distance_m - moved) })).filter((x) => x.d < 2500 && x.distance_m - moved > -40);
@@ -191,7 +202,7 @@ function driving(on) {
     nav.cur = null; nav.to = null; nav.follow = true; puck?.remove(); $("#recenter").hidden = true;
     st.adv = null; st.pos = null; st.speed = null; $("#spd").textContent = "--"; $("#now").classList.remove("over"); banner();
     if (map) map.setPadding({ top: 0, bottom: 0, left: 0, right: 0 });
-    if (map && st.routes.length) map.fitBounds(boundsOf(st.routes[0].line.map(ll)), { padding: pad(), pitch: 0, bearing: 0, duration: 1200 });
+    if (map && st.routes.length) map.fitBounds(allBounds(), { padding: pad(), pitch: 0, bearing: 0, duration: 1200 });
   }
 }
 
@@ -211,9 +222,9 @@ async function startSim() {
   if (st.watch) navigator.geolocation.clearWatch(st.watch), (st.watch = null);
   stopSim();
   if (!st.routes.length) st.routes = await api("/api/routes");
-  const r = st.routes[0], line = r.line, cum = [0];
+  const r = st.routes.find((x) => x.id === SIM_ROUTE) || st.routes[0], line = r.line, cum = [0];
   for (let i = 1; i < line.length; i++) cum.push(cum[i - 1] + hav(line[i - 1], line[i]));
-  let d = 10500, kmh = 70;
+  let d = r.id === SIM_ROUTE ? SIM_FROM_M : 2000, kmh = 70;
   st.spoken.clear(); st.last = 0;
   st.sim = setInterval(() => {
     d += (kmh / 3.6) * 0.5 * 10;
@@ -227,7 +238,7 @@ async function startSim() {
     update(lat, lon, kmh, brg(line[i - 1], line[j]));
   }, 500);
   driving(true); banner();
-  toast(`Simulating ${r.name.split(" (")[0]} at night, 10x speed`);
+  toast(`Simulating ${r.name.split(" (")[0]}, night, 10x speed`);
   loadRoad();
 }
 function stopSim() { if (st.sim) clearInterval(st.sim); st.sim = null; }

@@ -17,8 +17,8 @@
    "seen_frames": 56,
    "t_first": 2.5,
    "t_last": 8.1,
-   "lat": 20.0942689,
-   "lon": 85.5691216,
+   "lat": 12.9394894,
+   "lon": 79.2398657,
    "tape_first_seen_m": null,
    "seeing_m_est": 75.2,
    "snapshot_frame": 81
@@ -40,8 +40,8 @@
    "seen_frames": 58,
    "t_first": 25.1,
    "t_last": 30.9,
-   "lat": 20.0910559,
-   "lon": 85.5678829,
+   "lat": 12.940936899999999,
+   "lon": 79.236707,
    "tape_first_seen_m": 19.4,
    "seeing_m_est": 80.6,
    "snapshot_frame": 308
@@ -63,8 +63,8 @@
    "seen_frames": 57,
    "t_first": 13.2,
    "t_last": 18.9,
-   "lat": 20.092745100000002,
-   "lon": 85.5685404,
+   "lat": 12.9400756,
+   "lon": 79.2383174,
    "tape_first_seen_m": 49.1,
    "seeing_m_est": 75.0,
    "snapshot_frame": 188
@@ -86,8 +86,8 @@
    "seen_frames": 330,
    "t_first": 0.0,
    "t_last": 32.9,
-   "lat": 20.0907853,
-   "lon": 85.5677454,
+   "lat": 12.9410989,
+   "lon": 79.236448,
    "tape_first_seen_m": 61.3,
    "seeing_m_est": 61.3
   }

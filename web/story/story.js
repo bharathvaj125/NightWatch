@@ -453,7 +453,7 @@ const sim = { running: false, z: 260, v: 80, v0: 80, travel: 0, t: 0, phase: "id
       const j = (u) => fetch(u).then((r) => r.json());
       const [stats, routes] = await Promise.all([j("/api/stats"), j("/api/routes")]);
       const total = Object.values(stats.by_status || {}).reduce((a, b) => a + b, 0);
-      const route = (routes.find?.((r) => /NH|16/i.test(r.name)) || routes[0] || {}).id;
+      const route = (routes.find?.((r) => r.id === "tn-chennai-krishnagiri") || routes[0] || {}).id;
       const proof = route ? await j(`/api/proof?route=${encodeURIComponent(route)}`) : {};
       const red = proof.stretches || {};
       const box = $("#live");

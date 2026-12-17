@@ -14,6 +14,7 @@ from pathlib import Path
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.middleware.gzip import GZipMiddleware
 from starlette.concurrency import run_in_threadpool
 
 from . import __version__, config, geo, services
@@ -28,6 +29,16 @@ MAX_UPLOAD = 200 * 1024 * 1024
 
 def create_app(db_path=None, seed: bool | None = None) -> FastAPI:
     app = FastAPI(title=f"{config.BRAND} API", version=__version__)
+    app.add_middleware(GZipMiddleware, minimum_size=2048)  # stretch and network JSON shrink ~6x
+
+    @app.middleware("http")
+    async def revalidate(request, call_next):
+        # Pages, scripts and styles: browsers must check the ETag each time, so a deploy shows at once.
+        resp = await call_next(request)
+        path = request.url.path
+        if not path.startswith("/api/") and (path.endswith((".js", ".css", ".html", ".json", "/")) or "." not in path.rsplit("/", 1)[-1]):
+            resp.headers.setdefault("Cache-Control", "no-cache")
+        return resp
     ledger = Ledger(db_path)
     copilot = Copilot(ledger)
     app.state.ledger = ledger
@@ -36,6 +47,10 @@ def create_app(db_path=None, seed: bool | None = None) -> FastAPI:
     if seed and not ledger.routes():
         from .demo import seed_demo
         seed_demo(ledger)
+    if ledger.routes() and os.environ.get("NIGHTPROOF_WARM", "1") == "1":
+        # Build the state-wide network view once in the background, so the first visitor gets it at once.
+        import threading
+        threading.Thread(target=lambda: services.network(ledger), daemon=True).start()
 
     async def read(f: UploadFile | None):
         if f is None:
@@ -226,6 +241,12 @@ def create_app(db_path=None, seed: bool | None = None) -> FastAPI:
             return services.stretches(ledger, route, vehicle, night, wet, glare)
         except KeyError:
             raise HTTPException(404, "route not found")
+
+    @app.get("/api/network")
+    def get_network(vehicle: str = "car", night: bool = True, wet: bool = False, glare: bool = False):
+        if vehicle not in LEGAL:
+            raise HTTPException(400, "unknown vehicle")
+        return services.network(ledger, vehicle, night, wet, glare)
 
     @app.get("/api/advice")
     def get_advice(lat: float, lon: float, vehicle: str = "car", heading: float | None = None, night: bool = True):
