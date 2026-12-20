@@ -74,6 +74,33 @@ def osrm(points):
     return line, route["distance"], refs
 
 
+def _m(a, b):
+    k = math.pi / 180 * 6371000
+    return math.hypot((b[1] - a[1]) * k * math.cos(math.radians((a[0] + b[0]) / 2)), (b[0] - a[0]) * k)
+
+
+def trim_spurs(line, near_m=70, min_m=600, max_m=20000, step=25):
+    """Cut out-and-back detours. Town points sit off the highway, so the router drives in and comes back
+    the same way; the corridor should stay on the highway."""
+    pts = [line[0]]
+    for a, b in zip(line, line[1:]):  # densify, keeping every original point
+        n = max(1, int(_m(a, b) // step))
+        pts += [(a[0] + (b[0] - a[0]) * k / n, a[1] + (b[1] - a[1]) * k / n) for k in range(1, n + 1)]
+    cum = [0.0]
+    for a, b in zip(pts, pts[1:]):
+        cum.append(cum[-1] + _m(a, b))
+    out, i = [], 0
+    while i < len(pts):
+        out.append(tuple(pts[i]))
+        back, j = None, i + 1
+        while j < len(pts) and cum[j] - cum[i] <= max_m:
+            if cum[j] - cum[i] >= min_m and _m(pts[i], pts[j]) < near_m:
+                back = j
+            j += 1
+        i = back if back else i + 1
+    return out
+
+
 def simplify(line, tol_m=6.0):
     """Douglas-Peucker in a local metric frame; keeps the shape to within tol_m."""
     lat0 = math.radians(sum(p[0] for p in line) / len(line))
@@ -102,7 +129,8 @@ def main():
         line, dist, refs = osrm([P[t] for t in towns])
         top = refs.most_common(1)[0] if refs else None
         main_ref = top[0].replace("NH", "NH-", 1) if top and top[1] > 0.6 * dist and top[0].startswith("NH") else (top[0] if top and top[1] > 0.6 * dist else None)  # only name a highway number that covers most of it
-        line = simplify(line)
+        line = simplify(trim_spurs(line))
+        dist = sum(_m(a, b) for a, b in zip(line, line[1:]))
         km = dist / 1000
         # Lit: the first and last 3 km (city approaches). ASSUMPTION for the demo.
         lit = [[0, 3000], [round(dist) - 3000, round(dist)]]

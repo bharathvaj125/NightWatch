@@ -101,7 +101,7 @@ def field_rear():
     rows, fails, per = [], [], []
     (RES / "failures").mkdir(parents=True, exist_ok=True)
     for r in csv.DictReader(open(lab, encoding="utf-8")):
-        if not r.get("flash"):
+        if not r.get("flash") or not (r.get("compliant") or "").strip():  # no human label: not evidence
             continue
         fl, nf = SAMPLES / r["flash"], (SAMPLES / r["noflash"]) if r.get("noflash") else None
         if not fl.exists():

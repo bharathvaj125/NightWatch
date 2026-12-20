@@ -794,7 +794,10 @@ const ACCOUNTS = [
 function isActive(h) { return !["closed", "rejected"].includes(h.status); }
 function acct() { return ACCOUNTS.find((a) => a.id === S.acct) || null; }
 function actorName() { const a = acct(); return a ? `${a.name} (demo)` : "officer"; }
-function stateBounds() { return boundsOf(S.routes.flatMap((r) => r.line.map(ll))); }
+function stateBounds() {
+  const pts = S.routes.flatMap((r) => r.line.map(ll));
+  return pts.length ? boundsOf(pts) : [[76.2, 8.0], [80.4, 13.5]]; // roads still loading: frame Tamil Nadu
+}
 
 function paintAccount() {
   const a = acct();

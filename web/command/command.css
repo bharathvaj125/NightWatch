@@ -336,3 +336,14 @@ header #route { max-width: 300px; }
 @keyframes hlPulse { 0%, 100% { box-shadow: 0 0 0 0 #fbbc0466; } 50% { box-shadow: 0 0 0 10px #fbbc0400; } }
 body.touring #hint, body.touring #live-stack { display: none; }
 @media (max-width: 860px) { #tour { top: 10px; } #tour p { font-size: 13px; } .wl-card { padding: 22px 18px 18px; } }
+
+/* ================================================================ phone layout */
+@media (max-width: 860px) {
+  #legend { display: none; }
+  header { display: flex; flex-wrap: wrap; gap: 6px 8px; padding: 8px 10px; }
+  header .hright { order: 1; }
+  header .ctl { order: 2; flex: 1 1 100%; min-width: 0; max-width: 100%; margin: 0; box-sizing: border-box; display: flex; flex-wrap: wrap; gap: 6px; }
+  header #route { flex: 1 1 100%; max-width: none; }
+  header #vehicle { flex: 1 1 auto; min-width: 0; }
+  .demo-banner { font-size: 10.5px; line-height: 1.3; padding: 4px 10px; }
+}

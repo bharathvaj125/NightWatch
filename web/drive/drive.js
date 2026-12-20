@@ -289,9 +289,23 @@ async function check(fl, nf) {
         ${r.seeing?.est_seeing_m ? `<div class="small" style="margin-top:6px">A driver on low beam sees this rear at about <b>${Math.round(r.seeing.est_seeing_m)} m</b>.</div>` : ""}</div></div>
       <ul class="small">${r.reasons.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>
       ${r.annotated_url ? `<img class="evidence" src="${r.annotated_url}" alt="checked photo">` : ""}
-      <div class="small muted">${r.warnings.map(esc).join("<br>")}</div></div>`;
+      <div class="small muted">${r.warnings.map(esc).join("<br>")}</div></div>
+      ${nf ? `<div class="card small"><b>Field test:</b> what do your own eyes say, up close? This saves both photos to the phone with your answer in the file name.
+        <div class="row" style="margin-top:8px"><button data-truth="yes">👍 Tape is good</button><button data-truth="no">👎 Bad, fake or missing</button></div></div>` : ""}`;
     animateGauges($("#res"));
+    $("#res").querySelectorAll("[data-truth]").forEach((btn) => (btn.onclick = () => saveField(btn, fl, nf)));
   } catch (e) { $("#res").textContent = e.message; }
+}
+
+// Field samples: names that scripts/import_field.py understands (np_<time>_<compliant>_<class>_<which>.jpg).
+async function saveField(btn, fl, nf) {
+  const d = new Date(), two = (n) => String(n).padStart(2, "0");
+  const base = `np_${two(d.getDate())}${two(d.getHours())}${two(d.getMinutes())}${two(d.getSeconds())}_${btn.dataset.truth}_${$("#vc").value.replace("_", "-")}`;
+  for (const [f, which] of [[fl, "flash"], [nf, "noflash"]]) {
+    const a = document.createElement("a"); a.href = URL.createObjectURL(f); a.download = `${base}_${which}.jpg`;
+    document.body.append(a); a.click(); a.remove(); await wait(600);
+  }
+  btn.parentElement.innerHTML = "✓ Saved two photos to Downloads. Next vehicle.";
 }
 
 // --------------------------------------------------------- road record
