@@ -1,7 +1,8 @@
-# Rules the copilot may cite
+# Rules the Ask tab may quote
 
 Each rule is summarised in our own words. "Check" marks text we have read only
 in secondary sources; verify it in the original before quoting it officially.
+The app leaves the "Check" notes out of its answers and says the text is our summary.
 
 ## CMVR-104 Reflectors and rear marking
 Central Motor Vehicles Rules, Rule 104: motor vehicles must carry reflectors and
@@ -54,5 +55,5 @@ period go to the contractor through the state rural roads agency.
 
 ## DPDP-2023 Personal data
 Digital Personal Data Protection Act, 2023: collect only what the purpose needs.
-NightProof blanks plates and faces outside enforcement mode and keeps driver
+NightProof blanks number plates in saved patrol evidence and keeps driver
 speeds only as anonymous stretch statistics.

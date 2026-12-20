@@ -107,6 +107,9 @@ def field_rear():
         if not fl.exists():
             continue
         out = check_vehicle(str(fl), str(nf) if nf and nf.exists() else None, r.get("vehicle_class") or "heavy")
+        if out["score"] is None:                                       # the app asked for a new photo: not a right or wrong call
+            print(f"not scored: {fl.name}: {out['verdict']}")
+            continue
         ok = r["compliant"].strip().lower() in ("1", "yes", "true", "y")
         got = out["verdict"] == "PASS"
         rows.append((ok, got))

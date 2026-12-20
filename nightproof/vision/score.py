@@ -26,6 +26,22 @@ from .plate import find_plate
 from .reflect import find_blobs, find_lamps, painted_red_strips, returned_light
 
 
+def _unusable(f_lin, nf_raw, nf_lin, plate) -> str | None:
+    """Why these photos cannot be scored, or None. Without this, a daylight or single photo would get a made-up score."""
+    if nf_raw is None:
+        return "One photo is not enough. Take a second one from the same place with the torch off."
+    lf = io.luminance(f_lin)
+    if np.percentile(np.abs(lf - io.luminance(nf_raw)), 99.9) < config.MIN_TORCH_CHANGE:
+        return "The two photos look the same. Take one with the torch on and one with it off."
+    if plate is not None:
+        x, y, w, h = (int(v) for v in plate.box)
+        on = float(np.median(lf[y:y + h, x:x + w]))
+        off = float(np.median(io.luminance(nf_lin)[y:y + h, x:x + w]))
+        if on - off < config.MIN_PLATE_RETURN * on:
+            return "The torch added too little light on the number plate. Take both photos in the dark, 5 to 10 m behind the vehicle."
+    return None
+
+
 def _verdict(score: float) -> str:
     if score >= config.PASS_SCORE:
         return "PASS"
@@ -100,12 +116,13 @@ def check_vehicle(flash, noflash=None, vehicle_class: str = "heavy", engine_runn
     flashes = [f if f.shape[:2] == size else cv2.resize(f, size[::-1]) for f in flashes]
     warnings, reasons = [], []
 
-    nf_u8 = None
+    nf_u8 = nf_raw = None
     shift = (0.0, 0.0)
     if noflash is not None:
         nf_u8 = io.fit(io.load(noflash))
         if nf_u8.shape[:2] != size:
             nf_u8 = cv2.resize(nf_u8, size[::-1])
+        nf_raw = io.linear(nf_u8)
         nf_u8, shift, _ = io.align_translation(nf_u8, flashes[0])
     nf_lin = None if nf_u8 is None else io.linear(nf_u8)
 
@@ -113,14 +130,15 @@ def check_vehicle(flash, noflash=None, vehicle_class: str = "heavy", engine_runn
     f_u8 = flashes[pick]
     f_lin = io.linear(f_u8)
     diff = returned_light(f_lin, nf_lin)
-    if nf_lin is None:
-        warnings.append("Single frame only: streetlights and lamps are not removed, and lamps cannot be checked.")
-
     blobs, labels, thr = find_blobs(diff, f_u8, roi=vehicle_box)
     plate = find_plate(blobs, diff, f_u8, labels, vehicle_class, plate_box)
+    unusable = _unusable(f_lin, nf_raw, nf_lin, plate)
+    if unusable:
+        plate = None
 
     if plate is None:
-        warnings.append("No number plate found, so there is no ruler. If the photo is blurred, brace your elbows and retake from 5 to 10 m; otherwise hold the reference card beside the "
+        if not unusable:
+            warnings.append("No number plate found, so there is no ruler. If the photo is blurred, brace your elbows and retake from 5 to 10 m; otherwise hold the reference card beside the "
                         "plate, or mark the plate by hand. Brightness below is relative to the brightest "
                         "reflector and is not a pass/fail measurement.")
         ref_lum = max((b.lum for b in blobs), default=1e-3)
@@ -140,7 +158,7 @@ def check_vehicle(flash, noflash=None, vehicle_class: str = "heavy", engine_runn
                             "too bright. Shoot again with lower exposure or an exposure bracket.")
         if plate.confidence < 0.5 and plate.source == "auto":
             warnings.append("Plate found with low confidence: check the blue box.")
-    if not calib["calibrated"]:
+    if not calib["calibrated"] and not unusable:
         warnings.append("Uses published values for genuine tape, not yet calibrated on field samples.")
 
     lamps = []
@@ -266,7 +284,9 @@ def check_vehicle(flash, noflash=None, vehicle_class: str = "heavy", engine_runn
         score = 100.0 * E
     else:
         score = 100.0 * (0.8 * E + 0.2 * lamp_score)
-    verdict = _verdict(score) if plate is not None else "NO RULER"
+    verdict = _verdict(score) if plate is not None else "RETAKE" if unusable else "NO RULER"
+    if unusable:
+        reasons = [unusable]
     if verdict == "PASS" and not reasons:
         reasons.append("Tape coverage and brightness meet the rule against this vehicle's plate.")
 

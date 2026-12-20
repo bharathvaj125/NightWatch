@@ -26,7 +26,7 @@ def load_rules() -> dict:
     for block in re.split(r"\n## ", text)[1:]:
         head, _, body = block.partition("\n")
         code = head.split()[0]
-        rules[code] = {"code": code, "title": head[len(code):].strip(), "text": body.strip()}
+        rules[code] = {"code": code, "title": head[len(code):].strip(), "text": " ".join(body.split("Check:")[0].split())}
     return rules
 
 
@@ -150,7 +150,7 @@ class Copilot:
         for code, r in self.rules.items():
             if any(w in ql for w in (code.lower(), r["title"].lower().split()[0].lower())) or \
                     (code.startswith("CMVR-104") and "tape" in ql) or (code.startswith("SO-1522") and "legal" in ql):
-                return {"answer": f"[{code}] {r['title']}: {r['text']}", "citations": [code], "engine": "offline"}
+                return {"answer": f"{r['title']}. {r['text']} (Our summary of the rule.)", "citations": [code], "engine": "offline"}
         s = ctx["stats"]
         return {"answer": "I answer only from the NightProof ledger and the rules file. Open items by kind: "
                           + (", ".join(f"{k} {v}" for k, v in s["active_by_kind"].items()) or "none")

@@ -4,7 +4,7 @@ from __future__ import annotations
 import cv2
 import numpy as np
 
-COL = {"PASS": (90, 200, 60), "WARN": (0, 170, 255), "FAIL": (60, 60, 230), "NO RULER": (160, 160, 160)}
+COL = {"PASS": (90, 200, 60), "WARN": (0, 170, 255), "FAIL": (60, 60, 230), "NO RULER": (160, 160, 160), "RETAKE": (160, 160, 160)}
 
 
 def _q_colour(q):
@@ -47,7 +47,7 @@ def draw_report(img: np.ndarray, r: dict) -> bytes:
     bar = int(64 * t)
     head_img = np.full((bar, w, 3), 20, np.uint8)
     col = COL.get(r["verdict"], (200, 200, 200))
-    head = f"{r['verdict']}  {r['score']:.0f}/100" if r["plate"] else "NO RULER"
+    head = f"{r['verdict']}  {r['score']:.0f}/100" if r["plate"] else r["verdict"]
     cv2.putText(head_img, head, (int(10 * t), int(40 * t)), cv2.FONT_HERSHEY_SIMPLEX, 0.9 * t, col, 2 * t)
     (hw, _), _ = cv2.getTextSize(head, cv2.FONT_HERSHEY_SIMPLEX, 0.9 * t, 2 * t)
     left = int(10 * t) + hw + int(20 * t)

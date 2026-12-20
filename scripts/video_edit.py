@@ -106,7 +106,7 @@ def soundtrack(path, secs, hits, sr=44100):
 
 
 def edit(cache, out, W, H, FPS, BAND):
-    S = {n: Scene(cache, n) for n in ("hero", "sim", "check", "patrol", "signin", "state", "fix", "proof", "drive", "report_phone", "report_cmd")}
+    S = {n: Scene(cache, n) for n in ("hero", "sim", "check", "patrol", "signin", "state", "fix", "proof", "drive", "report_phone", "report_cmd", "extra")}
     M = {n: s.marks for n, s in S.items()}
     top = H - BAND
     root = cache.parent
@@ -134,6 +134,32 @@ def edit(cache, out, W, H, FPS, BAND):
             im = im.resize((round(im.width * r), round(im.height * r)), Image.LANCZOS)
             c.paste(im, ((W - im.width) // 2, 0)); memo[:] = [src, c]; return c.copy()
         return f
+
+    real = []
+    for n in ("trailer_rural_road", "flatbed_indore", "nh48_dusk"):              # real photos; credits in data/real/CREDITS.md
+        im = Image.open(root / f"data/real/{n}.jpg").convert("RGB"); r = 1.12 * max(W / im.width, top / im.height)
+        real.append(im.resize((round(im.width * r), round(im.height * r)), Image.LANCZOS))
+
+    def photos(t, dur):
+        """Real road photos, slowly moving, one dissolving into the next."""
+        each = dur / len(real); i = min(len(real) - 1, int(t / each))
+        def one(j):
+            im, k = real[j], min(1, max(0, (t - j * each + 0.4) / (each + 0.4)))
+            x, y = (im.width - W) * k, (im.height - top) * (0.75 if j < 2 else 0.9)
+            return im.transform((W, top), Image.AFFINE, (1, 0, x, 0, 1, y), Image.BILINEAR)
+        c, left = one(i), (i + 1) * each - t
+        return Image.blend(c, one(i + 1), 1 - left / 0.4) if i + 1 < len(real) and left < 0.4 else c
+
+    def extra(t, dur):
+        g, ask = M["extra"], t >= 3.0
+        s = g["ask"] - 0.3 + (t - 3.0) if ask else g["go"] - 0.3 + t if t < 0.9 else g["done"] + 0.9 + (t - 0.9)
+        im = S["extra"].at(s); im = im.crop((int(im.width * .681), int(im.height * .035), im.width, im.height)); h = 850
+        im = im.resize((round(im.width * h / im.height), h), Image.LANCZOS)
+        c = Image.new("RGB", (W, top), BG); c.paste(im, (W - im.width - 110, (top - h) // 2), rounded(im, 22)); d = ImageDraw.Draw(c)
+        y = rich(d, (130, 230), "Ask in plain words" if ask else "A phone in a bus finds humps and potholes", 64, 960)
+        rich(d, (130, y + 26), "Every answer names its source, from the hazard list or the road rules." if ask
+             else "From its motion sensor, on an ordinary trip. Each one lowers the safe speed on that stretch.", 40, 940, MUTED, False)
+        return c
 
     phones = {}
 
@@ -248,22 +274,25 @@ def edit(cache, out, W, H, FPS, BAND):
     simc = (0.08, 0.11, 0.92, 0.95)
     # (seconds, picture, caption, source line)
     T = [
-        (6.0, full("hero", 0.3), "At night, a stopped truck is only its reflective tape.", "Animation from our app. Genuine tape is seen from about 250 m."),
-        (4.6, full("hero", M["hero"]["none"] + 0.3), "When the tape is fake, worn or missing, drivers see it too late.", "In one Hyderabad drive, 265 of 1,223 vehicles had no tape or fake tape (Deccan Chronicle, June 2025)."),
-        (9.2, full("sim", max(0, M["sim"]["go"] - 0.5), crop=simc), "44,114 people died in rear-end crashes in India in 2025.", "MoRTH 2025 data, all rear-end crashes. Simulator: at 80 km/h you need 128 m to stop; here the truck shows up at 55 m."),
-        (17.0, phone("check", [(0, M["check"]["genuine_go"] - 0.3), (8.5, M["check"]["fake_go"] - 0.3)], pair_side), "NightProof turns any phone into a tape tester.", "The real app, checking rendered test photos."),
+        (4.4, photos, "Real Indian roads. By day you see the truck. At night you may not.",
+         "Photos: B Balaji (CC BY-SA 2.0), Prateek Karandikar and Arvinds2007 (CC BY-SA 4.0), Wikimedia Commons. Plates blanked."),
+        (3.4, full("hero", 0.3), "At night, a stopped truck is only its reflective tape.", "Animation from our app. Genuine tape is seen from about 250 m."),
+        (4.0, full("hero", M["hero"]["none"] + 0.3), "When the tape is fake, worn or missing, drivers see it too late.", "In one Hyderabad drive, 265 of 1,223 vehicles had no tape or fake tape (Deccan Chronicle, June 2025)."),
+        (8.4, full("sim", max(0, M["sim"]["go"] - 0.5), crop=simc), "44,114 people died in rear-end crashes in India in 2025.", "MoRTH 2025 data, all rear-end crashes. Simulator: at 80 km/h you need 128 m to stop; here the truck shows up at 55 m."),
+        (15.5, phone("check", [(0, M["check"]["genuine_go"] - 0.3), (8.5, M["check"]["fake_go"] - 0.3)], pair_side), "NightProof turns any phone into a tape tester.", "The real app, checking rendered test photos."),
         (14.5, patrol, "A patrol dashcam finds dark stopped trucks by itself.", "Processing time shortened. Plates are blanked in the evidence photo."),
         (3.2, full("signin", 0.6), "Each road office signs in and sees its own list.", "An office can change only its own items. The server checks every change."),
-        (6.0, full("state", M["state"]["pick"] - 0.8), "Command puts it on the map, with the owner, evidence and a draft notice.", "Working app with demo data on real Tamil Nadu roads. Map © OpenStreetMap contributors © CARTO."),
-        (6.0, full("state", M["state"]["stretch"] + 0.9), "It also shows tonight's safe speed for every 200 m of road.", "Lowest of: what drivers can see, humps, surface and curves. Stopping distance from the IRC formula."),
-        (8.5, phone("drive", [(0, drv + 6.6)], drive_side), "Drive warns the vehicles coming up behind.", "Voice alerts work in the browser on any phone."),
+        (5.5, full("state", M["state"]["pick"] - 0.8), "Command puts it on the map, with the owner, evidence and a draft notice.", "Working app with demo data on real Tamil Nadu roads. Map © OpenStreetMap contributors © CARTO."),
+        (5.0, full("state", M["state"]["stretch"] + 0.9), "It also shows tonight's safe speed for every 200 m of road.", "Lowest of: what drivers can see, humps, surface and curves. Stopping distance from the IRC formula."),
+        (6.0, extra, "Buses map the road surface, and officers can just ask.", "Simulated bus drive, processing time shortened. Answers come only from the hazard list and the rules file."),
+        (8.0, phone("drive", [(0, drv + 6.6)], drive_side), "Drive warns the vehicles coming up behind.", "Voice alerts work in the browser on any phone."),
         (11.0, report, "Anyone can report a hazard, and follow it until it is fixed.", "Both screens recorded together, from the real Report and Command apps."),
         (8.0, fix, "It closes only when a new check shows the danger is gone.", "First check: truck still there, so it stays open. Second check: gone, so it closes."),
-        (11.0, words([(0.2, "78% to 95%", "Pilot target: heavy vehicles with working tape on one NH-48 section, in three months", GREEN),
+        (9.5, words([(0.2, "78% to 95%", "Pilot target: heavy vehicles with working tape on one NH-48 section, in three months", GREEN),
                       (2.6, "29%", "fewer side and rear crashes into taped trailers in the dark, in a US government study", GREEN),
                       (5.0, "₹48,000", "our estimate for an 8-week pilot, using phones and dashcams", AMBER)]),
          "What it can change", "Baseline: Hyderabad drive, June 2025. Study: NHTSA DOT HS 809 222 (2001)."),
-        (9.0, words([(0.2, "Today", "A working prototype, tested on rendered photos, a synthetic clip and simulated drives", TEXT),
+        (8.0, words([(0.2, "Today", "A working prototype, tested on rendered photos, a synthetic clip and simulated drives", TEXT),
                      (2.2, "Next", "100 real trucks, dry, wet and dusty, to calibrate the ruler", AMBER),
                      (4.2, "We need", "One patrol car, one RTO team and a lab meter on loan", AMBER)]),
          "Where we are, and what is next", "Field testing on real trucks is the next step."),
@@ -279,8 +308,9 @@ def edit(cache, out, W, H, FPS, BAND):
             d.text((W / 2, 101), src, font=font(25), fill=MUTED, anchor="mm")
         return b
 
-    crash = 10.6 + 0.5 + 6.6
-    wav = cache / "music.wav"; soundtrack(wav, total, [10.6, crash, total - 5.0])
+    dark = 4.4 + 3.4 + 4.0
+    crash = dark + 0.5 + 6.6
+    wav = cache / "music.wav"; soundtrack(wav, total, [dark, crash, total - 5.0])
     out.parent.mkdir(parents=True, exist_ok=True)
     enc = subprocess.Popen([imageio_ffmpeg.get_ffmpeg_exe(), "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{W}x{H}", "-r", str(FPS),
                             "-i", "-", "-i", str(wav), "-c:v", "libx264", "-preset", "medium", "-crf", "21", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k",

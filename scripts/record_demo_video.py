@@ -251,6 +251,27 @@ async def report(b):
     await rp.stop(); await rc.stop()
 
 
+async def extra(b):
+    """Humps and potholes from a phone's motion log, then a question in the Ask tab."""
+    page = await command_page(b)
+    await page.evaluate("document.querySelector('[data-tab=analyse]').click()")
+    await page.wait_for_timeout(800)
+    await page.evaluate("document.querySelector('#go3').scrollIntoView({block:'center'})")
+    await page.wait_for_timeout(600)
+    r = Rec(page, "extra"); await r.start()
+    await page.wait_for_timeout(700)
+    await r.mark("go"); await click(page, "#smp4")
+    await until(page, "/event/.test(document.querySelector('#r3').textContent)", 60)
+    await r.mark("done")
+    await page.evaluate("document.querySelector('#r3').scrollIntoView({behavior:'smooth',block:'center'})")
+    await page.wait_for_timeout(3500)
+    await page.evaluate("document.querySelector('[data-tab=copilot]').click()"); await page.wait_for_timeout(700)
+    await r.mark("ask"); await page.evaluate("[...document.querySelectorAll('.sug')].pop().click()")
+    await until(page, "document.querySelectorAll('#chat .msg.a:not(.typing)').length > 0", 30)
+    await r.mark("answer"); await page.wait_for_timeout(4500)
+    await r.stop()
+
+
 async def record():
     from nightproof.demo import _photo
     from playwright.async_api import async_playwright
@@ -269,7 +290,7 @@ async def record():
                 b[size] = await p.chromium.launch(channel="msedge", headless=True, args=a)
             except Exception:
                 b[size] = await p.chromium.launch(headless=True, args=a)
-        for name, fn in dict(story=story, check=check, patrol=patrol, command=command, drive=drive, report=report).items():
+        for name, fn in dict(story=story, check=check, patrol=patrol, command=command, drive=drive, report=report, extra=extra).items():
             if ONLY is None or name in ONLY:
                 print(name)
                 await fn(b)

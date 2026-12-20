@@ -39,6 +39,10 @@ WARN_SCORE = 40
 # A tape segment counts as fully performing at this share of genuine.
 # Below FAKE_SHARE it is reported as fake or badly worn.
 FAKE_SHARE = 0.5
+# A pair is scored only if the torch really changed the picture (linear light, 0 to 1) and at least this share of the
+# plate's light came from the torch. Daylight photos, single photos and the same photo twice are refused.
+MIN_TORCH_CHANGE = 0.02
+MIN_PLATE_RETURN = 0.4
 
 # Vehicle classes: physical rear width, what the rear must carry.
 # required_cover: share of rear width that rear marking must cover.

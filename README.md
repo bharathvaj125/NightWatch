@@ -14,6 +14,13 @@ At night a stopped truck is visible only by the reflective tape on its rear. Ind
 (CMVR Rule 104), but much of it is fake, worn or missing, and nobody at the roadside can tell which. Drivers who keep to the
 speed limit then see the truck too late to stop.
 
+| | | |
+|---|---|---|
+| ![Trailer on a rural road](data/real/trailer_rural_road.jpg) | ![Truck crash on NH-32](data/real/truck_crash_nh32.jpg) | ![NH-48 at dusk](data/real/nh48_dusk.jpg) |
+
+Real Indian roads: a loaded trailer with no visible tape on its rear, a truck that hit the median on NH-32, and NH-48 at dusk. Photographers and
+licences: [`data/real/CREDITS.md`](data/real/CREDITS.md).
+
 - Rear-end crashes killed **44,114** people in India in 2025, out of 1,84,769 road deaths (MoRTH).
 - In one Hyderabad drive, **265 of 1,223** vehicles had no tape or fake tape (Deccan Chronicle, June 2025).
 - Fake tape seized in Noida returned only **12% to 30%** of the required light (IANS / Lokmat Times, August 2025).
@@ -104,7 +111,7 @@ it prints. Torch control needs Chrome on Android; other phones use two separate 
 
 | Command | What it does |
 |---|---|
-| `python -m pytest -q` | 18 tests, about 35 s |
+| `python -m pytest -q` | 27 tests, about 35 s |
 | `python scripts/run_eval.py` | rebuilds the numbers in `results/eval.md` |
 | `python scripts/record_demo_video.py` | re-records the demo video from the running app |
 | `python scripts/calibrate.py data/samples/calibration/` | replaces published tape values with measured ones |
@@ -120,6 +127,7 @@ without demo data.
 | `data/synthetic/` truck rears, tape cards, a bus drive | rendered by our own code (`nightproof/synth.py`) | No |
 | `data/demo/` dashcam clip | rendered by our own code | No |
 | `data/demo/routes.json` ten Tamil Nadu roads, 1,796 km | OpenStreetMap contributors (ODbL), through the OSRM demo server | Real road shapes; the hazards on them are demo data |
+| `data/real/` eight photos of Indian trucks and roads | Wikimedia Commons, CC BY and CC BY-SA ([credits](data/real/CREDITS.md)) | No. They show the problem, and test that unsuitable photos are refused |
 | `data/samples/` | field photo pairs; the folder explains how to take them | Yes, once collected |
 
 **Open-source software:** FastAPI, Uvicorn, NumPy, OpenCV, Pillow, cryptography, MapLibre GL JS, qrcode-generator, pytest. The Inter font.
@@ -142,6 +150,7 @@ trucks. Field testing has not been done yet.**
 | Tape beside a reference card, 24 shots | mean error 0.001 |
 | Humps and potholes, 15 simulated drives at 30, 45 and 60 km/h | 97.8% of humps and 100% of potholes found, 0 false events |
 | Dashcam clip, 33 s at 60 km/h, four vehicles | both dark stopped trucks found; the stopped truck with good tape and the moving car were not flagged |
+| Eight real road photos, each given alone and as a fake "pair" | all 16 refused with a request for a proper torch pair; none got a score |
 | Blur, JPEG compression, 4° tilt, half brightness, camera shift | handled, or the app asks for a new photo; it does not guess |
 
 **Where it fails**

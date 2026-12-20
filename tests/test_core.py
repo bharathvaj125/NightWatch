@@ -26,6 +26,22 @@ def test_rear_check_verdicts(kw, verdict):
     assert r["verdict"] == verdict, (r["score"], r["reasons"])
 
 
+@pytest.mark.parametrize("name", sorted(p.name for p in (config.ROOT / "data" / "real").glob("*.jpg")))
+def test_real_photos_without_a_torch_pair_are_refused(name):
+    """Real Indian road photos: one photo, or the same photo twice, must never get a score."""
+    im = (config.ROOT / "data" / "real" / name).read_bytes()
+    for noflash in (None, im):
+        r = check_vehicle(im, noflash, annotate=False)
+        assert r["score"] is None and r["verdict"] == "RETAKE"
+
+
+def test_daylight_pair_is_refused():
+    nf, fl, _ = rear_scene(seed=3)
+    day = np.clip(np.maximum(nf, fl).astype(int) + 60, 0, 255).astype(np.uint8)
+    dim = np.clip(day * 0.97, 0, 255).astype(np.uint8)
+    assert check_vehicle(day, dim, annotate=False)["score"] is None
+
+
 def test_fake_tape_cannot_pass_on_coverage():
     nf, fl, _ = rear_scene(tape="fake", cover=0.95, seed=4)
     r = check_vehicle(fl, nf, annotate=False)

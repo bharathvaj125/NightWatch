@@ -1,4 +1,4 @@
-# NightProof evaluation (2026-12-20 15:13)
+# NightProof evaluation (2026-12-20 18:22)
 
 Synthetic results show the code does what it was designed to do on rendered scenes. They are NOT evidence of field accuracy. Field results come only from data/samples.
 
@@ -8,7 +8,7 @@ No field samples yet (data/samples/labels.csv).
 
 ## Synthetic: rear check
 
-54 rendered pairs: accuracy 1.0, non-compliant recall 1.0, false alarms 0.0. Median 609 ms per check.
+54 rendered pairs: accuracy 1.0, non-compliant recall 1.0, false alarms 0.0. Median 466 ms per check.
 
 ## Synthetic: reference card
 
