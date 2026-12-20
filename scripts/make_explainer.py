@@ -215,9 +215,9 @@ def s_road(t, dur):
     z = 330 - 26 * t
     travel = 26 * t
     road(fr, 0, W / 2, z, 1.0, travel, t, "GENUINE TAPE", GREEN)
-    road(fr, W / 2, W, z, 0.03, travel, t, "FAKE TAPE  (3% of genuine)", RED)
+    road(fr, W / 2, W, z, 0.0, travel, t, "NO WORKING TAPE", RED)
     fr.d.rectangle([W / 2 - 1, 0, W / 2 + 1, H], fill=(0, 0, 0, 255))
-    for x0, q in ((0, 1.0), (W / 2, 0.03)):
+    for x0, q in ((0, 1.0), (W / 2, 0.0)):
         see = see_dist(q)
         seen = z <= see
         fr.text((x0 + 24, 62), f"truck {max(0, z):.0f} m ahead", (22, "mono"), TEXT)
@@ -246,7 +246,7 @@ def rear_closeup(fr, ox, oy, u, kind, e, show_boxes):
     d = fr.d
     R = lambda xa, xb, ya, yb: [ox + xa * u, oy - yb * u, ox + xb * u, oy - ya * u]
     exp_red = config.DEFAULT_EXPECTED_RATIO["red"]
-    k = {"genuine": 1.0, "fake": 0.07}[kind]
+    k = {"genuine": 1.0, "fake": 0.12}[kind]
     plate = min(255, 300 * e)
     tape = min(255, 300 * e * exp_red * k)
     body = int(26 + 40 * e)

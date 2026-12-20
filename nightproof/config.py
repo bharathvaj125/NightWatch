@@ -72,10 +72,9 @@ REFLECTOR_MIN_PLATE_AREAS = 0.08
 # team's human-versus-camera check. Seeing distance scales with the fourth
 # root of returned light (light falls with distance squared both ways).
 SEEING_COMPLIANT_M = 250.0
-# FHWA test-track studies: low-beam detection of dark objects roughly 52-77 m
-# in clear weather; we use the low end for a dark truck rear.
+# ASSUMPTION: a truck rear with no working tape, low beam, clear weather.
 SEEING_DARK_M = 55.0
-# Oncoming glare roughly halves detection distance (FHWA).
+# ASSUMPTION: oncoming glare halves the detection distance.
 GLARE_FACTOR = 0.5
 
 # ---------------------------------------------------------- safe speed ---

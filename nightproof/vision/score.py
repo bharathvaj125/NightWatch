@@ -141,8 +141,7 @@ def check_vehicle(flash, noflash=None, vehicle_class: str = "heavy", engine_runn
         if plate.confidence < 0.5 and plate.source == "auto":
             warnings.append("Plate found with low confidence: check the blue box.")
     if not calib["calibrated"]:
-        warnings.append("Using prior genuine-tape ratios; run scripts/calibrate.py with reference-card "
-                        "shots before quoting results.")
+        warnings.append("Uses published values for genuine tape, not yet calibrated on field samples.")
 
     lamps = []
     lamp_score = None

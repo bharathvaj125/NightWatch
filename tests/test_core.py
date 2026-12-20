@@ -112,6 +112,34 @@ def test_api_smoke(tmp_path, monkeypatch):
     assert v["last_id"] == 0 and isinstance(v["version"], int)
 
 
+def test_sign_in_and_office_permissions(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+    from nightproof import auth
+    users = {"users": [
+        {"username": "vellore", "name": "PIU Vellore", "role": "owner", "match": "Vellore", "password": auth.hash_password("right-one")},
+        {"username": "rto", "name": "RTO", "role": "rto", "password": auth.hash_password("right-one")}]}
+    (tmp_path / "users.json").write_text(json.dumps(users), encoding="utf-8")
+    monkeypatch.setattr(auth, "USERS_FILE", tmp_path / "users.json")
+    monkeypatch.setattr(config, "MEDIA_DIR", tmp_path / "media")
+    from nightproof.server import create_app
+    app = create_app(tmp_path / "auth.db", seed=False)
+    nh = [r for r in json.loads((config.DATA / "demo" / "routes.json").read_text(encoding="utf-8"))["routes"] if "Vellore" in r["authority"]["name"]][0]
+    app.state.ledger.add_route(nh)
+    lat, lon = nh["line"][3][:2]
+    hid, _ = app.state.ledger.report("pothole", lat, lon, "vibration")
+    c, url = TestClient(app), f"/api/hazards/{hid}/status"
+    assert c.post(url, data={"status": "assigned"}).status_code == 401                      # not signed in
+    assert c.post("/api/login", data={"username": "rto", "password": "wrong"}).status_code == 401
+    assert c.post("/api/login", data={"username": "rto", "password": "right-one"}).status_code == 200
+    assert c.post(url, data={"status": "assigned"}).status_code == 403                      # someone else's road
+    c.post("/api/login", data={"username": "vellore", "password": "right-one"})
+    assert c.post(url, data={"status": "assigned"}).status_code == 200
+    c.post("/api/logout")
+    assert c.get("/api/me").json() == {}
+    good = auth.make_session("vellore")
+    assert auth.read_session(good) and auth.read_session(good[:-1] + ("0" if good[-1] != "0" else "1")) is None
+
+
 # ------------------------------------------------------------ real-world inputs
 def test_blurred_photo_gives_no_score():
     import cv2

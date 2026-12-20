@@ -1,0 +1,51 @@
+{
+  "note": "Demo accounts. Their password is published on the sign-in page: delete them before a real deployment.",
+  "demo_password": "NightWatch2027",
+  "users": [
+    {
+      "username": "state",
+      "name": "Road Safety Cell",
+      "org": "Tamil Nadu, every road",
+      "role": "state",
+      "match": "",
+      "route": "",
+      "password": "c76eedf2a1645ec69f0a6c6b24cc6583$f9475760bb5df079da81c8ae5882906e418b037303fc4ed3f2360438c6e09325"
+    },
+    {
+      "username": "nhai-vellore",
+      "name": "NHAI PIU Vellore",
+      "org": "NH-48 Chennai to Krishnagiri",
+      "role": "owner",
+      "match": "Vellore",
+      "route": "tn-chennai-krishnagiri",
+      "password": "ee473ebc59aa9bdb192d373b6fe9895d$877277c8b61b3112b7eb74a0c848a3b94a64ea91e3746044c9b2a7d6e95ac49b"
+    },
+    {
+      "username": "patrol",
+      "name": "TN Highway Patrol",
+      "org": "Night patrol, all highways",
+      "role": "patrol",
+      "match": "",
+      "route": "",
+      "password": "ba97343941ea6500f89c8b654c59e692$df682e96989023ed8b9243e680b113f51e7069dc229eb8111d3a4726145fcafa"
+    },
+    {
+      "username": "rural-roads",
+      "name": "TN Rural Development",
+      "org": "Village roads (PMGSY)",
+      "role": "owner",
+      "match": "Rural",
+      "route": "tn-rural-krishnagiri",
+      "password": "36b16e97c66f7fab30017bb8360d0083$b14a65df587400282df1bbb377678544885e5bf6db35317debddd6695d80e179"
+    },
+    {
+      "username": "rto",
+      "name": "RTO Enforcement",
+      "org": "TN Transport Department",
+      "role": "rto",
+      "match": "",
+      "route": "",
+      "password": "a0b0361474585bf4dde6290f6d991171$0a40a61ab0a40ec5ec2bdae7baaa6a6ebe7578cfe0253ce3cf3146601914c78d"
+    }
+  ]
+}

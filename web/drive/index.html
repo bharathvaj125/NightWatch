@@ -11,17 +11,17 @@
       integrity="sha384-MinO0mNliZ3vwppuPOUnGa+iq619pfMhLVUXfC4LHwSCvF9H+6P/KO4Q7qBOYV5V" crossorigin="anonymous">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap">
-<link rel="stylesheet" href="/shared/np.css?v=8">
-<link rel="stylesheet" href="drive.css?v=5">
+<link rel="stylesheet" href="/shared/np.css?v=10">
+<link rel="stylesheet" href="drive.css?v=6">
 </head>
 <body class="drive">
-<div id="demo" class="demo-banner" hidden>DEMO road data (synthetic) on Tamil Nadu highways. Simulate drives NH-48 near Vellore at night.</div>
+<div id="demo" class="demo-banner" hidden>Demo hazards on real Tamil Nadu roads, not field measurements.</div>
 
 <section id="t-drive" class="view">
   <div id="nmap"></div>
   <div id="banner" class="banner calm" aria-live="polite">
-    <div class="bi" id="b-ico">🛣</div>
-    <div><div class="bd" id="b-big">Ready</div><div class="bt" id="b-text">Start GPS, or Simulate a night drive on NH-48 near Vellore</div></div>
+    <div class="bi" id="b-ico"><i data-i="road" data-size="26"></i></div>
+    <div><div class="bd" id="b-big">Ready</div><div class="bt" id="b-text">Start with GPS, or try a demo night drive on NH-48 near Vellore</div></div>
   </div>
   <div id="next" class="next small" hidden></div>
   <button id="recenter" class="fab" hidden>◎ Re-centre</button>
@@ -33,15 +33,15 @@
   <div class="sheet" id="sheet">
     <div class="grab"></div>
     <div class="row between">
-      <div class="where"><b>◐ <span id="brand">NightProof</span> Drive</b><div id="why" class="small muted">Phone mounted, screen on. Voice warns about hazards ahead.</div></div>
-      <select id="veh" aria-label="Vehicle"><option value="goods">🚛 Truck</option><option value="bus">🚌 Bus</option><option value="car" selected>🚗 Car</option>
-        <option value="motorcycle">🏍 Motorcycle</option><option value="three_wheeler">🛺 Auto</option></select>
+      <div class="where"><b><i data-i="logo" data-size="18"></i> <span id="brand">NightProof</span> Drive</b><div id="why" class="small muted">Phone mounted, screen on. Voice warns about hazards ahead.</div></div>
+      <select id="veh" aria-label="Vehicle"><option value="goods">Truck</option><option value="bus">Bus</option><option value="car" selected>Car</option>
+        <option value="motorcycle">Motorcycle</option><option value="three_wheeler">Auto</option></select>
     </div>
     <div class="row">
-      <button class="primary big" id="gps">▶ Start with GPS</button>
-      <button class="big" id="sim">🎬 Simulate</button>
-      <button class="big danger" id="end" hidden>■ End drive</button>
-      <label class="switch"><input type="checkbox" id="voice" checked><span>🔊 Voice</span></label>
+      <button class="primary big" id="gps"><i data-i="navigate"></i> Start with GPS</button>
+      <button class="big" id="sim"><i data-i="play"></i> Try a demo drive</button>
+      <button class="big danger" id="end" hidden>End drive</button>
+      <label class="switch"><input type="checkbox" id="voice" checked><span><i data-i="speaker" data-size="16"></i> Voice</span></label>
     </div>
     <div class="small muted" id="status">Legal limit for this vehicle here: <b id="legal">--</b> km/h. Only your position is sent, to look up the road.</div>
   </div>
@@ -53,11 +53,11 @@
   <div class="vf">
     <video id="cam" playsinline muted></video>
     <div class="guide"><i></i><i></i><i></i><i></i><span>number plate here</span></div>
-    <div class="vf-empty" id="vf-empty"><div style="font-size:40px">📷</div><div class="small muted">Camera is off</div></div>
+    <div class="vf-empty" id="vf-empty"><i data-i="camera" data-size="40"></i><div class="small muted">Camera is off</div></div>
   </div>
   <div class="row">
     <select id="vc" aria-label="Vehicle type"><option value="heavy">Truck / trailer</option><option value="tractor">Tractor / trolley</option><option value="three_wheeler">Auto</option><option value="car">Car</option><option value="two_wheeler">Two-wheeler</option></select>
-    <button id="camon">Open camera</button><button class="primary" id="snap" disabled>🔦 Check now</button>
+    <button id="camon">Open camera</button><button class="primary" id="snap" disabled><i data-i="torch"></i> Check now</button>
   </div>
   <details class="card small"><summary>No torch control? Use two photos</summary>
     <div class="row" style="margin-top:8px"><label>Flash photo <input type="file" id="f1" accept="image/*" capture="environment"></label>
@@ -81,12 +81,12 @@
 </section>
 
 <nav class="bottomnav">
-  <button data-t="drive" class="on"><span>🧭</span>Drive</button>
-  <button data-t="check"><span>🔦</span>Self-check</button>
-  <button data-t="record"><span>📳</span>Record road</button>
+  <button data-t="drive" class="on"><span><i data-i="navigate" data-size="20"></i></span>Drive</button>
+  <button data-t="check"><span><i data-i="torch" data-size="20"></i></span>Check my tape</button>
+  <button data-t="record"><span><i data-i="vibrate" data-size="20"></i></span>Record road</button>
 </nav>
 <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"
         integrity="sha384-SYKAG6cglRMN0RVvhNeBY0r3FYKNOJtznwA0v7B5Vp9tr31xAHsZC0DqkQ/pZDmj" crossorigin="anonymous"></script>
-<script type="module" src="drive.js?v=8"></script>
+<script type="module" src="drive.js?v=9"></script>
 </body>
 </html>

@@ -1,5 +1,7 @@
 // NightProof story page: animated night road, stopping simulator, the plate-as-ruler demo,
-// live ledger counters. The physics matches nightproof/speed/physics.py and vision/score.py.
+// live counters. The physics matches nightproof/speed/physics.py and vision/score.py.
+
+import "/shared/icons.js?v=1";
 
 const $ = (s, r = document) => r.querySelector(s);
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
@@ -212,8 +214,8 @@ const hero = { q: 1, z: 420, travel: 0, t: 0, fade: 0, visible: true };
       if (hero.fade > 0) { ctx.fillStyle = `rgba(0,0,0,${clamp(hero.fade, 0, 1)})`; ctx.fillRect(0, 0, W, H); }
       const see = seeDist(hero.q), vis = hero.z <= see;
       $("#heroRead").innerHTML = `Truck <b>${Math.round(hero.z)} m</b> ahead · ` +
-        (vis ? `<span style="color:var(--pass)">tape visible</span>` : `<span style="color:var(--fail)">not visible yet</span>`) +
-        ` · this tape is seen from <b>${Math.round(see)} m</b>; stopping from 80 km/h takes <b>${Math.round(stopDist(80))} m</b>`;
+        (vis ? `<span style="color:var(${see < stopDist(80) ? "--fail" : "--pass"})">${see < stopDist(80) ? "seen too late" : "seen in time"}</span>` : `<span style="color:var(--fail)">not visible yet</span>`) +
+        ` · a driver sees it from <b>${Math.round(see)} m</b>; stopping from 80 km/h takes <b>${Math.round(stopDist(80))} m</b>`;
     }
     requestAnimationFrame(frame);
   };
@@ -246,9 +248,9 @@ const sim = { running: false, z: 260, v: 80, v0: 80, travel: 0, t: 0, phase: "id
       `<div class="seg-bar" style="left:0;width:${(start - see) * W}%;background:#3a4656"></div>` +
       `<div class="seg-bar" style="left:${(start - see) * W}%;width:${Math.min(r, see) * W}%;background:var(--warn)"></div>` +
       `<div class="seg-bar" style="left:${(start - see + r) * W}%;width:${Math.max(0, Math.min(b, see - r)) * W}%;background:var(--fail)"></div>` +
-      `<div class="mk" style="left:${(start - see) * W}%">👁 seen</div>` +
+      `<div class="mk" style="left:${(start - see) * W}%">seen</div>` +
       `<div class="mk" style="left:${Math.min(end, start) * W}%;top:14px">${end <= start ? "■ stop" : ""}</div>` +
-      `<div class="mk" style="left:99%">🚛</div>`;
+      `<div class="mk" style="left:99%">truck</div>`;
     if (!sim.running) { sim.z = start; sim.travel = 0; draw(); }
   }
 
@@ -278,7 +280,7 @@ const sim = { running: false, z: 260, v: 80, v0: 80, travel: 0, t: 0, phase: "id
     sim.t += dt;
     const ms = sim.v / 3.6, see = seeDist(qf()), w = wet.checked;
     if (sim.phase !== "done") {
-      if (sim.phase === "cruise" && sim.z <= see) { sim.phase = "react"; sim.tSeen = sim.t; say(`👁  YOU SEE IT · ${Math.round(sim.z)} m`, "note"); }
+      if (sim.phase === "cruise" && sim.z <= see) { sim.phase = "react"; sim.tSeen = sim.t; say(`YOU SEE IT · ${Math.round(sim.z)} m`, "note"); }
       if (sim.phase === "react" && sim.t - sim.tSeen >= REACTION_S) { sim.phase = "brake"; say("BRAKING", "note"); }
       if (sim.phase === "react" && sim.t - sim.tSeen > 0.9) banner.textContent = `REACTING… ${(REACTION_S - (sim.t - sim.tSeen)).toFixed(1)} s`;
       if (sim.phase === "brake") sim.v = Math.max(0, sim.v - friction(sim.v0, w) * 9.81 * 3.6 * dt);
@@ -286,11 +288,11 @@ const sim = { running: false, z: 260, v: 80, v0: 80, travel: 0, t: 0, phase: "id
       sim.z -= move; sim.travel += move;
       if (sim.z <= 3) {
         sim.phase = "done"; sim.done = "crash"; sim.shake = 1; sim.red = 1;
-        say(`💥 IMPACT AT ${Math.round(sim.v)} km/h`, "bad");
+        say(`IMPACT AT ${Math.round(sim.v)} km/h`, "bad");
         $(".sim-stage").classList.remove("shake"); void cv.offsetWidth; $(".sim-stage").classList.add("shake");
         sim.v = 0;
       } else if (sim.v <= 0 && sim.phase === "brake") {
-        sim.phase = "done"; sim.done = "ok"; say(`✔ STOPPED WITH ${Math.round(sim.z - 3)} m TO SPARE`, "ok");
+        sim.phase = "done"; sim.done = "ok"; say(`STOPPED WITH ${Math.round(sim.z - 3)} m TO SPARE`, "ok");
       }
     }
     sim.shake = Math.max(0, sim.shake - dt * 1.4); sim.red = Math.max(0, sim.red - dt * 0.6);
@@ -317,7 +319,7 @@ const sim = { running: false, z: 260, v: 80, v0: 80, travel: 0, t: 0, phase: "id
 {
   const cv = $("#rulerCanvas"), ex = $("#exp");
   const EXPECTED_RED = 0.27;                         // tape/plate prior for red film, as in config
-  const KIND = { genuine: 1.0, faded: 0.42, fake: 0.07 };
+  const KIND = { genuine: 1.0, faded: 0.42, fake: 0.12 };
   const st = { kind: "genuine", shown: false, flash: 0, scan: -1, score: 0, shownScore: 0 };
 
   function measure() {
@@ -498,12 +500,12 @@ const sim = { running: false, z: 260, v: 80, v0: 80, travel: 0, t: 0, phase: "id
     new IntersectionObserver(([e], o) => { if (e.isIntersecting) { go(); o.disconnect(); } }, { threshold: 0.3 }).observe($(".tiles"));
     $("#roadList").innerHTML = roads.map((r) => {
       const red = (r.red / r.stretches) * 100, amb = (r.amber / r.stretches) * 100;
-      return `<button class="road" data-id="${r.id}"><b title="${r.name}">${r.name}</b><span class="n">${Math.round(r.km)} km · <em>${r.red}</em> red</span>
+      return `<button class="road" data-id="${r.id}"><b title="${r.name}">${r.name}</b><span class="n">${Math.round(r.km)} km · <em>${r.red}</em> unsafe</span>
         <span class="mix"><i style="width:${(100 - red - amb).toFixed(1)}%;background:#34a853"></i><i style="width:${amb.toFixed(1)}%;background:#f57c00"></i><i style="width:${red.toFixed(1)}%;background:#ea4335"></i></span></button>`;
     }).join("");
 
     if (!window.maplibregl) return;
-    const M = await import("/shared/map.js?v=7");
+    const M = await import("/shared/map.js?v=8");
     const map = new M.ML.Map({ container: "stateMap", style: M.BASEMAPS.night.style, bounds: [[76.1, 7.9], [80.5, 13.7]],
       fitBoundsOptions: { padding: 30 }, attributionControl: { compact: true }, cooperativeGestures: true, dragRotate: false, pitchWithRotate: false });
     map.addControl(new M.ML.NavigationControl({ showCompass: false }), "top-right");
@@ -518,7 +520,7 @@ const sim = { running: false, z: 260, v: 80, v0: 80, travel: 0, t: 0, phase: "id
 
     map.on("load", () => {
       const before = M.labelAnchor ? M.labelAnchor(map) : undefined;
-      map.addSource("net", { type: "geojson", data: segs });
+      map.addSource("net", { type: "geojson", data: segs, tolerance: 0 });
       map.addSource("hz", { type: "geojson", data: dots });
       map.addLayer({ id: "net-glow", type: "line", source: "net", layout: { "line-cap": "round", "line-join": "round" },
         paint: { "line-color": col, "line-width": ["interpolate", ["linear"], ["zoom"], 6, 7, 11, 16], "line-blur": 6,
@@ -526,7 +528,7 @@ const sim = { running: false, z: 260, v: 80, v0: 80, travel: 0, t: 0, phase: "id
       map.addLayer({ id: "net-hi", type: "line", source: "net", filter: ["==", ["get", "route"], ""], layout: { "line-cap": "round", "line-join": "round" },
         paint: { "line-color": "#ffffff", "line-width": ["interpolate", ["linear"], ["zoom"], 6, 6, 11, 12], "line-opacity": 0.9 } }, before);
       map.addLayer({ id: "net-line", type: "line", source: "net", layout: { "line-cap": "round", "line-join": "round" },
-        paint: { "line-color": col, "line-width": ["interpolate", ["linear"], ["zoom"], 6, 2.4, 11, 6] } }, before);
+        paint: { "line-color": col, "line-width": ["interpolate", ["linear"], ["zoom"], 6, ["match", ["get", "status"], "red", 5.5, 2.4], 11, 6] } }, before);
       map.addLayer({ id: "hz-ring", type: "circle", source: "hz", filter: ["==", ["get", "urgent"], 1],
         paint: { "circle-color": "transparent", "circle-stroke-color": M.COLORS.red, "circle-stroke-width": 1.2, "circle-radius": 4, "circle-stroke-opacity": 0.8 } });
       map.addLayer({ id: "hz-dot", type: "circle", source: "hz",
@@ -552,7 +554,7 @@ const sim = { running: false, z: 260, v: 80, v0: 80, travel: 0, t: 0, phase: "id
       };
       map.on("mousemove", "net-line", (e) => {
         const id = e.features[0].properties.route, r = byRoute[id]; map.getCanvas().style.cursor = "pointer"; hi(id);
-        pop.setLngLat(e.lngLat).setHTML(`<b>${r.name}</b><br>${Math.round(r.km)} km · <span style="color:#ff6b5e">${r.red} red</span> · ${r.amber} amber stretches`).addTo(map);
+        pop.setLngLat(e.lngLat).setHTML(`<b>${r.name}</b><br>${Math.round(r.km)} km · <span style="color:#ff6b5e">${r.red} unsafe</span> 200 m pieces`).addTo(map);
       });
       map.on("mouseleave", "net-line", () => { map.getCanvas().style.cursor = ""; hi(null); pop.remove(); });
       map.on("click", "net-line", (e) => { location.href = `/command/?route=${encodeURIComponent(e.features[0].properties.route)}`; });

@@ -48,7 +48,7 @@ def rear_scene(tape: str = "genuine", cover: float = 0.9, lamps: str = "both", p
     retro[py:py + ph, px:px + pw] = pcol * plate_strength
     chars = np.zeros((h, w), np.uint8)
     fs = ph / 70.0
-    cv2.putText(chars, "OD02", (px + int(0.08 * pw), py + int(0.45 * ph)), cv2.FONT_HERSHEY_SIMPLEX, fs, 1, max(1, int(fs * 3)))
+    cv2.putText(chars, "TN23", (px + int(0.08 * pw), py + int(0.45 * ph)), cv2.FONT_HERSHEY_SIMPLEX, fs, 1, max(1, int(fs * 3)))
     cv2.putText(chars, "AB1234", (px + int(0.04 * pw), py + int(0.9 * ph)), cv2.FONT_HERSHEY_SIMPLEX, fs * 0.8, 1, max(1, int(fs * 2.5)))
     retro[chars > 0] = 0
     albedo[chars > 0] = 0.02

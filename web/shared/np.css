@@ -44,12 +44,13 @@ button:hover:not(:disabled) { border-color: #3a4c63; }
 button:active:not(:disabled) { transform: translateY(1px); }
 button.primary:hover:not(:disabled) { filter: brightness(1.08); box-shadow: 0 4px 18px #4aa8ff40; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.pill.closed::before { content: "✓ "; }
+.ni { vertical-align: -0.2em; flex: none; } i[data-i] { font-style: normal; display: inline-flex; } button .ni { margin-right: 2px; }
+input[type=file] { max-width: 100%; font-size: 12px; padding: 4px; } input[type=file]::file-selector-button { font: inherit; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--text); padding: 4px 10px; margin-right: 8px; cursor: pointer; }
 .kbd { font: 11px ui-monospace, monospace; padding: 1px 5px; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; color: var(--muted); }
 
 /* toasts */
 #toasts { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 9999; display: flex; flex-direction: column; gap: 8px; align-items: center; pointer-events: none; }
-.toast { background: #1b2430f2; border: 1px solid var(--line); color: var(--text); padding: 10px 16px; border-radius: 10px; box-shadow: 0 10px 30px #000a;
+.toast { background: #1b2430f2; border: 1px solid var(--line); color: #e6edf3; padding: 10px 16px; border-radius: 10px; box-shadow: 0 10px 30px #000a;
   font-size: 13px; animation: toastIn .3s cubic-bezier(.2,.8,.2,1) both; max-width: 90vw; backdrop-filter: blur(8px); }
 .toast.err { border-color: var(--fail); } .toast.ok { border-color: var(--pass); }
 .toast.out { animation: toastOut .3s ease both; }

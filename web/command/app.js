@@ -1,6 +1,6 @@
-import { api, form, $, esc, KIND_ICON, ago, fetchFile, toast, fmtDist, gauge, animateGauges } from "/shared/api.js?v=4";
+import { icon, api, form, $, esc, KIND_ICON, ago, fetchFile, toast, fmtDist, gauge, animateGauges } from "/shared/api.js?v=5";
 import { ML, COLORS, BASEMAPS, FONT_BOLD, ll, fc, stretchFC, hazardFC, toneOf, installImages, labelAnchor, setData, add3dBuildings,
-  LayersControl, ButtonControl, boundsOf, savedBase, rememberBase } from "/shared/map.js?v=7";
+  LayersControl, ButtonControl, boundsOf, savedBase, rememberBase } from "/shared/map.js?v=8";
 
 const S = { cfg: null, routes: [], route: null, hazards: [], stretches: [], network: { segments: [], roads: [] }, tab: "queue", chat: [], busy: false,
   base: savedBase("map"), heat: false, pins: true, km: true, threeD: false,
@@ -8,9 +8,22 @@ const S = { cfg: null, routes: [], route: null, hazards: [], stretches: [], netw
 const STATUS_TEXT = { open: "Open", confirmed: "Confirmed", assigned: "Assigned", fix_reported: "Fix reported", closed: "Verified fixed", reopened: "Reopened", rejected: "Rejected" };
 const SHORT = { dark_vehicle: "Dark trucks", hump: "Humps", pothole: "Potholes", surface: "Rough road", tape_fail: "Bad tape",
   obstruction: "Obstructions", missing_sign: "Signs", damaged_road: "Broken road", other: "Other" };
+// Why each kind matters to the driver coming up behind.
+const WHY = { dark_vehicle: "Drivers on low beam will not see it in time to stop.", hump: "Drivers meet it without warning and brake hard.",
+  pothole: "Drivers swerve or lose control when they hit it at speed.", surface: "Broken surface takes away grip and control.",
+  tape_fail: "Its tape is too dim for drivers behind to see.", obstruction: "It blocks the lane and is hard to see at night.",
+  missing_sign: "Drivers get no warning of what is ahead.", damaged_road: "Drivers swerve or lose control when they hit it at speed." };
+// Measurement names in plain words. Anything not listed is shown as it was recorded.
+const ATTR = { conspicuity: ["Tape brightness", (v) => `${Math.round(v * 100)}% of a good rear`], seeing_m: ["Drivers see it from", (v) => `${Math.round(v)} m`],
+  camera_first_seen_m: ["Dashcam saw it from", (v) => `${Math.round(v)} m`], side: ["Side of road", (v) => v], peak_g: ["Jolt", (v) => `${(+v).toFixed(2)} g`],
+  score: ["Tape score", (v) => `${Math.round(v)} / 100`], note: ["Note", (v) => v || "-"], marked: ["Marked", (v) => (v ? "yes" : "no")] };
+const HIDE = new Set(["darkness", "trust"]);
 const ROUND = { "line-cap": "round", "line-join": "round" };
 const zw = (a, b, c) => ["interpolate", ["exponential", 1.5], ["zoom"], 7, a, 12, b, 17, c];
 const pt = (c, props = {}) => ({ type: "Feature", properties: props, geometry: { type: "Point", coordinates: c } });
+// A 200 m piece is less than a pixel when the whole state is in view, so unsafe pieces are drawn wider there and on top.
+const worse = (bad, ok) => ["match", ["get", "status"], "red", bad, "amber", (bad + ok) / 2, ok];
+const ROUND_WORST = { "line-cap": "round", "line-join": "round", "line-sort-key": ["match", ["get", "status"], "red", 2, "amber", 1, 0] };
 const STATUS_COLOR = ["match", ["get", "status"], "red", COLORS.red, "amber", COLORS.amber, COLORS.green];
 const TONE_COLOR = ["match", ["get", "tone"], "red", COLORS.red, "amber", COLORS.amber, "green", COLORS.green, COLORS.grey];
 const HZ_LAYERS = ["hz-dot", "hz-badge"];
@@ -48,9 +61,8 @@ if (M) {
   if (innerWidth < 860) map.on("load", () => document.querySelector(".maplibregl-ctrl-attrib")?.classList.remove("maplibregl-compact-show"));
   bindMapEvents();
   window.npMap = map; // handy from the browser console
-  setTimeout(() => ($("#hint").style.opacity = 0), 7000);
 } else {
-  $("#map").innerHTML = '<div class="card" style="margin:90px auto;max-width:360px">The map library could not load (no internet?). The queue and tools on the right still work.</div>';
+  $("#map").innerHTML = '<div class="card" style="margin:90px auto;max-width:360px">The map library could not load (no internet?). The list and tools on the right still work.</div>';
 }
 
 function setBase(name) {
@@ -82,8 +94,8 @@ function addOverlays() {
   if (map.getSource("stretches")) return;
   const before = labelAnchor(map), dark = BASEMAPS[S.base].dark, ink = dark ? "#000" : "#fff";
   map.addSource("routes", { type: "geojson", data: routesFC() });
-  map.addSource("network", { type: "geojson", data: netFC() });
-  map.addSource("stretches", { type: "geojson", data: stretchFC(S.stretches), promoteId: "id" });
+  map.addSource("network", { type: "geojson", data: netFC(), tolerance: 0 });
+  map.addSource("stretches", { type: "geojson", data: stretchFC(S.stretches), promoteId: "id", tolerance: 0 });
   map.addSource("hazards", { type: "geojson", data: hazardFC(S.hazards), cluster: true, clusterMaxZoom: 11, clusterRadius: 38,
     clusterProperties: { urgent: ["+", ["case", ["get", "urgent"], 1, 0]] } });
   map.addSource("heat", { type: "geojson", data: hazardFC(S.hazards.filter((h) => h.status !== "closed")) });
@@ -97,13 +109,13 @@ function addOverlays() {
   // Every other road in the state: thin traffic-style lines (green / orange / red by safe speed).
   map.addLayer({ id: "net-case", type: "line", source: "network", layout: ROUND, filter: other,
     paint: { "line-color": ink, "line-opacity": dark ? 0.6 : 0.95, "line-width": zw(3.6, 6, 13) } }, before);
-  map.addLayer({ id: "net-line", type: "line", source: "network", layout: ROUND, filter: other,
-    paint: { "line-color": STATUS_COLOR, "line-width": zw(2, 3.8, 9) } }, before);
+  map.addLayer({ id: "net-line", type: "line", source: "network", layout: ROUND_WORST, filter: other,
+    paint: { "line-color": STATUS_COLOR, "line-width": zw(worse(6, 2), worse(6, 3.8), 9) } }, before);
   map.addLayer({ id: "st-casing", type: "line", source: "stretches", layout: ROUND,
     paint: { "line-color": ink, "line-opacity": dark ? 0.7 : 0.95, "line-width": zw(4.4, 7.5, 16) } }, before);
   const hov = (a, b) => ["case", ["boolean", ["feature-state", "hover"], false], b, a];
-  map.addLayer({ id: "st-line", type: "line", source: "stretches", layout: ROUND,
-    paint: { "line-color": STATUS_COLOR, "line-width": zw(hov(2.6, 4), hov(4.8, 7), hov(11, 16)) } }, before);
+  map.addLayer({ id: "st-line", type: "line", source: "stretches", layout: ROUND_WORST,
+    paint: { "line-color": STATUS_COLOR, "line-width": zw(hov(worse(6.5, 2.6), 7), hov(worse(6.5, 4.8), 8), hov(11, 16)) } }, before);
   map.addLayer({ id: "st-sel", type: "line", source: "stretches", layout: ROUND, filter: ["==", ["get", "id"], S.selS || ""],
     paint: { "line-color": COLORS.blue, "line-width": 2.5, "line-gap-width": zw(4, 7, 16) } }, before);
   map.addLayer({ id: "km-dot", type: "circle", source: "km", minzoom: 12,
@@ -180,7 +192,7 @@ function selectRoute(id, { fit = true, keepPane = false } = {}) {
 }
 
 const stretchTip = (s) => `<div class="pop-t">${esc(roadName(s.route_id))} · km ${(s.start_m / 1000).toFixed(1)}</div>
-  <div>safe <b style="color:${COLORS[s.status]}">${s.safe_kmh != null ? Math.round(s.safe_kmh) : s.advisory_kmh ?? "-"}</b> / posted ${s.posted_kmh ?? "-"} km/h</div>
+  <div>Safe speed <b style="color:${COLORS[s.status]}">${s.safe_kmh != null ? Math.round(s.safe_kmh) : s.advisory_kmh ?? "-"} km/h</b>, limit ${s.posted_kmh ?? "-"}</div>
   ${s.binding?.text ? `<div class="pop-s">${esc(s.binding.text)}</div>` : ""}`;
 
 function bindMapEvents() {
@@ -207,7 +219,7 @@ function bindMapEvents() {
     const g = S.network.segments[e.features[0].properties.i]; if (!g) return;
     const r = S.routes.find((x) => x.id === g.route_id);
     pop.setLngLat(e.lngLat).setHTML(`<div class="pop-t">${esc(r?.name || g.route_id)}</div>
-      <div>km ${(g.from_m / 1000).toFixed(1)}–${(g.to_m / 1000).toFixed(1)} · lowest safe <b style="color:${COLORS[g.status]}">${g.min_safe != null ? Math.round(g.min_safe) : "-"}</b> / posted ${g.posted ?? "-"} km/h</div>
+      <div>km ${(g.from_m / 1000).toFixed(1)}–${(g.to_m / 1000).toFixed(1)} · lowest safe speed <b style="color:${COLORS[g.status]}">${g.min_safe != null ? Math.round(g.min_safe) : "-"} km/h</b>, limit ${g.posted ?? "-"}</div>
       <div class="pop-s">Click to open this road</div>`).addTo(map);
     map.getCanvas().style.cursor = "pointer";
   });
@@ -255,10 +267,10 @@ async function whatsHere(at) {
     const s = a.stretch, safe = a.advisory_kmh ?? a.posted_kmh;
     out.classList.remove("muted");
     out.innerHTML = `<div><b>${esc(a.route.name)}</b>, km ${(a.chainage_m / 1000).toFixed(2)}</div>
-      <div style="margin-top:3px">Safe now <b style="color:${COLORS[s.status]}">${safe != null ? Math.round(safe) : "-"} km/h</b> · posted ${a.posted_kmh ?? "-"} · legal ${a.legal_kmh}</div>
+      <div style="margin-top:3px">Safe speed <b style="color:${COLORS[s.status]}">${safe != null ? Math.round(safe) : "-"} km/h</b>, limit ${a.posted_kmh ?? "-"}</div>
       ${s.binding ? `<div class="pop-s">${esc(s.binding.text)}</div>` : ""}
       ${a.alerts?.[0] ? `<div class="pop-s">Ahead: ${esc(a.alerts[0].title)} in ${fmtDist(a.alerts[0].distance_m)}</div>` : ""}
-      <div style="margin-top:4px"><a href="#" class="wh-open">Open stretch ${s.id}</a></div>`;
+      <div style="margin-top:4px"><a href="#" class="wh-open">See why</a></div>`;
     out.querySelector(".wh-open").onclick = async (e) => {
       e.preventDefault();
       await selectRoute(a.route.id, { fit: false });
@@ -290,7 +302,8 @@ function drawProfile() {
   g.fillStyle = ink.muted;
   for (let km = 0; km * 1000 <= L; km += stepKm) g.fillText(km + " km", Math.min(Math.max(pl, X(km * 1000) - 10), W - pr - 30), H - 3);
   for (const s of ss) {
-    const v = s.safe_kmh ?? s.advisory_kmh ?? s.posted_kmh ?? 0, x0 = X(s.start_m), w = Math.max(1, X(s.end_m) - x0 + 0.5);
+    // Anything safe above the limit is drawn at the limit, so only the dips stand out.
+    const v = Math.min(s.safe_kmh ?? s.advisory_kmh ?? s.posted_kmh ?? 0, s.posted_kmh ?? 999), x0 = X(s.start_m), w = Math.max(1, X(s.end_m) - x0 + 0.5);
     const hi = S.profHover?.id === s.id || S.selS === s.id;
     g.fillStyle = COLORS[s.status] + (hi ? "cc" : "3a"); g.fillRect(x0, Y(v), w, Y(0) - Y(v));
     g.fillStyle = COLORS[s.status]; g.fillRect(x0, Y(v) - 1, w, 2);
@@ -299,9 +312,12 @@ function drawProfile() {
   ss.forEach((s, i) => { const y = Y(s.posted_kmh || 0); if (i) g.lineTo(X(s.start_m), y); else g.moveTo(X(s.start_m), y); g.lineTo(X(s.end_m), y); });
   g.stroke(); g.setLineDash([]);
   g.strokeStyle = COLORS.blue; g.lineWidth = 1.6; g.beginPath(); let on = false;
-  for (const s of ss) {
+  // Average over about 6 px, so a long road reads as a line and not as noise.
+  const win = Math.round((ss.length / (W - pl - pr)) * 6);
+  for (let i = 0; i < ss.length; i++) {
+    const s = ss[i], near = ss.slice(Math.max(0, i - win), i + win + 1).filter((q) => q.v85_kmh != null);
     if (s.v85_kmh == null) { on = false; continue; }
-    const x = X((s.start_m + s.end_m) / 2), y = Y(s.v85_kmh);
+    const x = X((s.start_m + s.end_m) / 2), y = Y(near.reduce((t, q) => t + q.v85_kmh, 0) / near.length);
     if (on) g.lineTo(x, y); else g.moveTo(x, y); on = true;
   }
   g.stroke();
@@ -311,7 +327,7 @@ function drawProfile() {
   }
   const c = S.profHover;
   if (c) { const x = Math.round(X((c.start_m + c.end_m) / 2)) + 0.5; g.strokeStyle = ink.cursor; g.lineWidth = 1; g.beginPath(); g.moveTo(x, pt0 - 6); g.lineTo(x, H - pb); g.stroke(); }
-  $("#p-sub").textContent = `${S.routes.find((r) => r.id === S.route)?.name || ""} · ${$("#vehicle").selectedOptions[0].text.replace(/^\S+\s/, "").toLowerCase()}, ${$("#night").checked ? "night" : "day"}${$("#wet").checked ? ", rain" : ""}`;
+  $("#p-sub").textContent = `${S.routes.find((r) => r.id === S.route)?.name || ""} · ${$("#vehicle").selectedOptions[0].text.toLowerCase()}, ${$("#night").checked ? "night" : "day"}${$("#wet").checked ? ", rain" : ""}`;
 }
 
 function setupProfile() {
@@ -326,7 +342,7 @@ function setupProfile() {
     const s = r.s;
     S.profHover = s; drawProfile();
     tip.hidden = false; tip.style.left = Math.min(Math.max(r.x, 110), prof.W - 110) + "px";
-    tip.innerHTML = `km ${(s.start_m / 1000).toFixed(1)} · safe <b style="color:${COLORS[s.status]}">${s.safe_kmh != null ? Math.round(s.safe_kmh) : s.advisory_kmh}</b> / posted ${s.posted_kmh}${s.v85_kmh != null ? ` · drivers do ${Math.round(s.v85_kmh)}` : ""}`;
+    tip.innerHTML = `km ${(s.start_m / 1000).toFixed(1)} · safe speed <b style="color:${COLORS[s.status]}">${s.safe_kmh != null ? Math.round(s.safe_kmh) : s.advisory_kmh}</b> km/h, limit ${s.posted_kmh}${s.v85_kmh != null ? `, drivers do ${Math.round(s.v85_kmh)}` : ""}`;
     cursorAt(ll(s.line[Math.floor(s.line.length / 2)]));
   });
   body.addEventListener("mouseleave", () => { tip.hidden = true; S.profHover = null; drawProfile(); cursorAt(null); });
@@ -371,8 +387,8 @@ function setupSearch() {
       { name: "Hazards", items: hs.map((h) => ({ icon: KIND_ICON[h.kind] || "•", title: `H${h.id} ${h.title}`,
         sub: `${STATUS_TEXT[h.status] || h.status} · priority ${Math.round(h.priority)}${h.chainage_m != null ? ` · ${roadName(h.route_id)} km ${(h.chainage_m / 1000).toFixed(1)}` : ""}`,
         meta: h.owner?.urgent && h.status !== "closed" ? "urgent" : "", go: () => showHazard(h.id) })) },
-      { name: "Road", items: ss.map((s) => ({ icon: "📈", title: `${s.id} · km ${(s.start_m / 1000).toFixed(1)}`,
-        sub: `safe ${s.safe_kmh != null ? Math.round(s.safe_kmh) : s.advisory_kmh} / posted ${s.posted_kmh} km/h`, meta: s.status, go: () => showStretch(s) })) },
+      { name: "Road", items: ss.map((s) => ({ icon: icon("gauge"), title: `${roadName(s.route_id)} km ${(s.start_m / 1000).toFixed(1)}`,
+        sub: `safe speed ${s.safe_kmh != null ? Math.round(s.safe_kmh) : s.advisory_kmh} km/h, limit ${s.posted_kmh}`, meta: s.status, go: () => showStretch(s) })) },
     ];
   };
   inp.addEventListener("input", () => {
@@ -388,7 +404,7 @@ function setupSearch() {
         if (my !== seq || inp.value.trim() !== q) return;
         show([...groups, { name: "Places", items: r.features.map((f) => {
           const p = f.properties;
-          return { icon: "📍", title: p.name || q, sub: [p.city, p.county, p.state, p.country].filter((x, i, a) => x && x !== p.name && a.indexOf(x) === i).slice(0, 3).join(", "),
+          return { icon: icon("pin"), title: p.name || q, sub: [p.city, p.county, p.state, p.country].filter((x, i, a) => x && x !== p.name && a.indexOf(x) === i).slice(0, 3).join(", "),
             meta: (p.osm_value || "").replace(/_/g, " "), go: () => goPlace(f) };
         }) }]);
       } catch { /* offline: local results stay */ }
@@ -422,10 +438,10 @@ function goPlace(f) {
 // ================================================================= data
 async function init() {
   const params = new URLSearchParams(location.search), autoTour = params.has("tour");
-  try { S.acct = ACCOUNTS.some((a) => a.id === localStorage.np_acct) ? localStorage.np_acct : null; } catch { S.acct = null; }
+  const [me, cfg] = await Promise.all([api("/api/me"), api("/api/config")]);
+  S.cfg = cfg; S.acct = me.username ? office(me) : null;
   paintAccount(); wireChrome();
   if (!S.acct && !autoTour && !params.get("route")) openWelcome();
-  S.cfg = await api("/api/config");
   $("#brand").textContent = S.cfg.brand;
   document.title = `${S.cfg.brand} Command`;
   if (S.cfg.demo_rows > 0) $("#demo").hidden = false;
@@ -501,17 +517,21 @@ function renderQueue(p) {
   const chip = (f, label, n) => `<button class="chip ${S.filter === f ? "on" : ""}" data-f="${f}">${label}<b>${n}</b></button>`;
   const net = S.network.roads.reduce((a, r) => ({ roads: a.roads + 1, km: a.km + r.km, red: a.red + r.red, stretches: a.stretches + r.stretches }),
     { roads: 0, km: 0, red: 0, stretches: 0 });
+  const top = list[0] && active.length ? [...active].sort((a, b) => ((b.owner?.urgent ? 1 : 0) - (a.owner?.urgent ? 1 : 0)) || b.priority - a.priority)[0] : null;
   p.innerHTML = `
-    ${own ? `<div class="scope"><button data-sc="mine" class="${S.scope === "mine" ? "on" : ""}"><i style="background:${a.color}">${a.ini}</i>My queue <b>${allActive.filter(a.mine).length}</b></button>
+    ${top ? `<div class="brief"><h2>${urgent.length ? `${urgent.length} hazard${urgent.length > 1 ? "s need" : " needs"} someone now` : `${active.length} hazards to fix`}</h2>
+      <p>Start with the ${esc(top.title.toLowerCase())} at ${esc(roadName(top.route_id))} km ${(top.chainage_m / 1000).toFixed(1)}. ${WHY[top.kind] || ""}</p>
+      <button class="primary" id="brief-go">Show me</button></div>` : ""}
+    ${own ? `<div class="scope"><button data-sc="mine" class="${S.scope === "mine" ? "on" : ""}"><i style="background:${a.color}">${a.ini}</i>My list <b>${allActive.filter(a.mine).length}</b></button>
       <button data-sc="all" class="${S.scope === "all" ? "on" : ""}">All Tamil Nadu <b>${allActive.length}</b></button></div>` : ""}
     <div class="kpis">
-      <div class="card kpi ${urgent.length ? "hot" : ""}"><div class="stat">${urgent.length}</div><div class="muted small">urgent now</div></div>
-      <div class="card kpi"><div class="stat">${active.filter((h) => h.kind === "dark_vehicle").length}</div><div class="muted small">dark trucks open</div></div>
-      <div class="card kpi"><div class="stat">${net.red}<span class="muted small"> / ${net.stretches}</span></div><div class="muted small">red stretches, all roads</div></div>
+      <div class="card kpi ${urgent.length ? "hot" : ""}"><div class="stat">${urgent.length}</div><div class="muted small">urgent</div></div>
+      <div class="card kpi"><div class="stat">${active.filter((h) => h.kind === "dark_vehicle").length}</div><div class="muted small">dark trucks stopped</div></div>
+      <div class="card kpi"><div class="stat">${net.red}<span class="muted small"> / ${net.stretches}</span></div><div class="muted small">unsafe 200 m pieces</div></div>
     </div>
     <div class="small muted">Tamil Nadu pilot: ${net.roads} roads, ${Math.round(net.km).toLocaleString("en-IN")} km watched in 200 m stretches.</div>
-    <div class="chips">${chip("all", "All", active.length)}${chip("urgent", "🚨 Urgent", urgent.length)}${Object.entries(kinds).sort((a, b) => b[1] - a[1]).map(([k, n]) => chip(k, `${KIND_ICON[k] || "•"} ${SHORT[k] || k}`, n)).join("")}</div>
-    <div class="small muted">Priority = severity × (speed/100)² × reports; urgent patrol items first. Point at a row to find it on the map. <span class="kbd">/</span> searches.</div>
+    <div class="chips">${chip("all", "All", active.length)}${chip("urgent", "Urgent", urgent.length)}${Object.entries(kinds).sort((a, b) => b[1] - a[1]).map(([k, n]) => chip(k, `${KIND_ICON[k] || "•"} ${SHORT[k] || k}`, n)).join("")}</div>
+    <div class="small muted" title="Priority = severity × (speed ÷ 100)² × number of reports">Most dangerous first. Point at a row to find it on the map.</div>
     <div id="list">${list.map((h, i) => `
       <div class="item ${h.owner?.urgent ? "urgent" : ""}" data-id="${h.id}" style="animation-delay:${Math.min(i, 12) * 28}ms">
         <div class="ic ${toneOf(h)}">${KIND_ICON[h.kind] || "•"}</div>
@@ -520,6 +540,7 @@ function renderQueue(p) {
         <div class="prio">${Math.round(h.priority)}<small>priority</small></div>
         <div class="bar" style="width:${((h.priority / maxP) * 100).toFixed(0)}%"></div>
       </div>`).join("") || `<div class="muted">Nothing open in this filter.</div>`}</div>`;
+  if (top) $("#brief-go").onclick = () => showHazard(top.id);
   p.querySelectorAll(".chip").forEach((c) => (c.onclick = () => { S.filter = c.dataset.f; renderQueue(p); }));
   p.querySelectorAll("[data-sc]").forEach((c) => (c.onclick = () => { S.scope = c.dataset.sc; S.filter = "all"; renderQueue(p); }));
   p.querySelectorAll(".item").forEach((el) => {
@@ -548,23 +569,24 @@ async function showHazard(id) {
       ${e.measurement ? `<details><summary class="small muted">measurement</summary><pre class="small">${esc(JSON.stringify(e.measurement, null, 1)).slice(0, 2500)}</pre></details>` : ""}
     </div>`).join("");
   p.innerHTML = `
-    <div class="row"><button class="ghost" id="back">← Queue</button><span class="muted small">Esc</span></div>
+    <div class="row"><button class="ghost" id="back">← To do</button><span class="muted small">Esc</span></div>
     <div class="card hero"><div class="ic ${tone}">${KIND_ICON[h.kind] || "•"}</div>
-      <div><h3>H${h.id} ${esc(h.title)}</h3><div class="row"><span class="pill ${h.status}">${STATUS_TEXT[h.status] || h.status}</span>${h.owner?.urgent && h.status !== "closed" ? '<span class="pill FAIL">urgent</span>' : ""}${acct() && acct().id !== "state" && acct().mine(h) ? '<span class="pill mine">your queue</span>' : ""}<span class="small muted">priority ${h.priority}</span></div></div></div>
+      <div><h3>H${h.id} ${esc(h.title)}</h3><div class="row"><span class="pill ${h.status}">${STATUS_TEXT[h.status] || h.status}</span>${h.owner?.urgent && h.status !== "closed" ? '<span class="pill FAIL">urgent</span>' : ""}${acct() && acct().role !== "state" && acct().mine(h) ? '<span class="pill mine">your list</span>' : ""}<span class="small muted">priority ${h.priority}</span></div></div></div>
+    ${WHY[h.kind] && h.status !== "closed" ? `<p class="why">${WHY[h.kind]}</p>` : ""}
     <div class="card"><div class="track"><span class="bar" style="width:${step * 25}%"></span>
-      ${["Reported", "Assigned", "Fix reported", "Verified fixed"].map((t, i) => `<div class="${i <= step ? "done" : ""}"><i>${i <= step ? "✓" : i + 1}</i>${t}</div>`).join("")}</div></div>
+      ${["Reported", "Assigned", "Fix reported", "Verified fixed"].map((t, i) => `<div class="${i <= step ? "done" : ""}"><i>${i <= step ? icon("check", 12) : i + 1}</i>${t}</div>`).join("")}</div></div>
     <div class="links-row">
-      <a target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query=${la},${lo}">📍 Google Maps</a>
-      <a target="_blank" rel="noopener" href="https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${la},${lo}">👁 Street View</a>
-      <a target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination=${la},${lo}">🧭 Directions</a>
+      <a target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query=${la},${lo}">${icon("pin", 14)} Google Maps</a>
+      <a target="_blank" rel="noopener" href="https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${la},${lo}">${icon("eye", 14)} Street View</a>
+      <a target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination=${la},${lo}">${icon("navigate", 14)} Directions</a>
     </div>
     <div class="kv small card">
       <div>Where</div><div>${la}, ${lo}${h.chainage_m != null ? ` · ${esc(roadName(h.route_id))} km ${(h.chainage_m / 1000).toFixed(2)}` : ""}</div>
       <div>Owner</div><div>${esc(h.owner.primary)}${h.owner.also?.length ? `<br><span class="muted">also ${esc(h.owner.also.join(", "))}</span>` : ""}</div>
-      <div>Channel</div><div>${esc(h.owner.channel || "-")}</div>
-      ${Object.entries(h.attrs).map(([k, v]) => `<div>${esc(k.replace(/_/g, " "))}</div><div>${esc(typeof v === "number" ? +v.toFixed(3) : v)}</div>`).join("")}
+      <div>Sent by</div><div>${esc(h.owner.channel || "-")}</div>
+      ${Object.entries(h.attrs).filter(([k, v]) => !HIDE.has(k) && v !== null && v !== "").map(([k, v]) => `<div>${esc(ATTR[k]?.[0] || k.replace(/_/g, " "))}</div><div>${esc(ATTR[k] ? ATTR[k][1](v) : typeof v === "number" ? +v.toFixed(3) : v)}</div>`).join("")}
     </div>
-    <div class="card tool"><h4>Actions</h4>
+    ${h.status === "closed" ? `<div class="card tool"><h4>Fixed and checked</h4><div class="small">A later measurement showed this hazard is gone. A new report at this place starts a new item.</div></div>` : !canAct(h) ? `<div class="card tool"><h4>Who can change this</h4><div class="small">${acct() ? `Only ${esc(h.owner.primary)}${h.owner.urgent ? " or the Highway Patrol" : ""} can change this item. You can read everything on it.` : "Sign in as the office that owns it to assign work or confirm a fix."}</div>${acct() ? "" : `<button class="primary" id="need-si" style="margin-top:8px">Sign in</button>`}</div>` : `<div class="card tool"><h4>Actions</h4>
       <div class="row"><button data-s="assigned">Assign</button><button data-s="fix_reported">Fix reported</button><button data-s="rejected">Reject</button></div>
       <div class="row" style="margin-top:8px">
         <select id="vm"><option value="patrol_pass">Verify: patrol pass</option><option value="flash_check">Verify: flash check photo</option>
@@ -573,24 +595,26 @@ async function showHazard(id) {
       </div>
       <div class="small muted">Only a new measurement can close an item. A failed check reopens it.</div>
       <div id="vres" class="small"></div>
-    </div>
+    </div>`}
     <div class="card"><h4>Draft notice</h4><pre class="small" style="white-space:pre-wrap">${esc(h.draft)}</pre><button id="copy">Copy notice</button></div>
     <h4>Evidence (${h.evidence.length})</h4>${ev}
     <h4>Timeline</h4><div class="timeline small">${h.events.map((e) => `<div><b>${esc(e.action)}</b> ${esc(e.actor || "")} <span class="muted">${new Date(e.ts * 1000).toLocaleString()}</span> ${esc(e.note || "")}</div>`).join("")}</div>`;
   p.scrollTop = 0;
   $("#back").onclick = () => { S.selH = null; selFilters(); setTab("queue"); };
+  if ($("#need-si")) $("#need-si").onclick = openWelcome;
   $("#copy").onclick = () => { navigator.clipboard?.writeText(h.draft); toast("Notice copied", "ok"); };
   p.querySelectorAll("[data-s]").forEach((b) => (b.onclick = async () => {
-    try { await api(`/api/hazards/${id}/status`, { method: "POST", body: form({ status: b.dataset.s, actor: actorName() }) }); toast(`H${id}: ${STATUS_TEXT[b.dataset.s]}`, "ok"); await refresh(); showHazard(id); }
+    try { await api(`/api/hazards/${id}/status`, { method: "POST", body: form({ status: b.dataset.s }) }); toast(`H${id}: ${STATUS_TEXT[b.dataset.s]}`, "ok"); await Promise.all([showHazard(id), refresh({ keepPane: true })]); }
     catch (e) { toast(e.message, "err"); }
   }));
   const vx = () => {
     const m = $("#vm").value;
-    $("#vx").innerHTML = m === "patrol_pass" ? `<label class="small"><input type="checkbox" id="vdark"> vehicle still there</label>`
+    $("#vx").innerHTML = m === "patrol_pass" ? `<label class="small"><input type="checkbox" id="vdark"> truck still there</label>`
       : m === "flash_check" ? `<input type="file" id="vf1" accept="image/*" title="flash"><input type="file" id="vf2" accept="image/*" title="no flash">`
       : m === "vibration" ? `<input type="file" id="vf1" accept=".csv">`
       : `<input type="file" id="vf1" accept="image/*"><label class="small"><input type="checkbox" id="vmark"> marking present</label>`;
   };
+  if (!$("#vm")) return;
   $("#vm").onchange = vx; vx();
   $("#verify").onclick = async () => {
     const m = $("#vm").value, f = { method: m };
@@ -601,7 +625,7 @@ async function showHazard(id) {
     $("#vres").innerHTML = '<span class="spinner"></span> verifying...';
     try {
       const r = await api(`/api/hazards/${id}/verify`, { method: "POST", body: form(f) });
-      toast(`H${id}: ${STATUS_TEXT[r.status] || r.status}`, r.status === "closed" ? "ok" : "err"); await refresh(); showHazard(id);
+      toast(`H${id}: ${STATUS_TEXT[r.status] || r.status}`, r.status === "closed" ? "ok" : "err"); await Promise.all([showHazard(id), refresh({ keepPane: true })]);
     } catch (e) { $("#vres").textContent = e.message; }
   };
 }
@@ -609,11 +633,11 @@ async function showHazard(id) {
 // ================================================================= stretches
 function renderStretchList(p) {
   const worst = [...S.stretches].filter((s) => s.safe_kmh != null).sort((a, b) => a.safe_kmh - b.safe_kmh).slice(0, 30);
-  p.innerHTML = `<div class="small muted">Lowest safe speeds on this road for a ${$("#vehicle").selectedOptions[0].text.replace(/^\S+\s/, "").toLowerCase()} (${$("#night").checked ? "night" : "day"}${$("#wet").checked ? ", rain" : ""}). Click one, a stretch on the map, or the speed profile.</div>
+  p.innerHTML = `<div class="small muted">The pieces of this road where the limit is furthest above the safe speed, for a ${$("#vehicle").selectedOptions[0].text.toLowerCase()} (${$("#night").checked ? "night" : "day"}${$("#wet").checked ? ", rain" : ""}). Click one to see why.</div>
     <div id="list">${worst.map((s, i) => `<div class="item" data-id="${s.id}" style="animation-delay:${Math.min(i, 12) * 28}ms">
       <div class="ic ${s.status}" style="font-size:12px;font-weight:800">${Math.round(s.safe_kmh)}</div>
-      <div><div class="t">${s.id} · km ${(s.start_m / 1000).toFixed(1)}</div><div class="s">${esc(s.binding?.text || "")}</div></div>
-      <div class="prio">${Math.round(s.safe_kmh)}<small>of ${s.posted_kmh} posted</small></div></div>`).join("") || '<div class="muted">No measured limits on this road.</div>'}</div>`;
+      <div><div class="t">km ${(s.start_m / 1000).toFixed(1)} to ${(s.end_m / 1000).toFixed(1)}</div><div class="s">${esc(s.binding?.text || "")}</div></div>
+      <div class="prio">${s.posted_kmh}<small>limit</small></div></div>`).join("") || '<div class="muted">No measured limits on this road.</div>'}</div>`;
   p.querySelectorAll(".item").forEach((el) => {
     const s = S.stretches.find((x) => x.id === el.dataset.id);
     el.onclick = () => showStretch(s);
@@ -628,18 +652,18 @@ function showStretch(s) {
   setTab("stretch", false);
   const safe = s.safe_kmh != null ? Math.round(s.safe_kmh) : s.advisory_kmh ?? "-";
   $("#pane").innerHTML = `
-    <div class="row"><button class="ghost" id="back">← All stretches</button><span class="pill ${s.status}">${s.status}</span></div>
-    <h3>${s.id} · km ${(s.start_m / 1000).toFixed(1)} to ${(s.end_m / 1000).toFixed(1)}</h3>
+    <div class="row"><button class="ghost" id="back">← All unsafe pieces</button><span class="pill ${s.status}">${{ red: "unsafe at the limit", amber: "slightly too fast", green: "safe" }[s.status]}</span></div>
+    <h3>${esc(roadName(s.route_id))}, km ${(s.start_m / 1000).toFixed(1)} to ${(s.end_m / 1000).toFixed(1)}</h3>
     <div class="signs card">
-      <div><div class="sign legal">${s.legal_kmh}</div><div class="l">legal for class</div></div>
-      <div><div class="sign">${s.posted_kmh ?? "-"}</div><div class="l">posted</div></div>
-      <div><div class="sign ${s.status === "green" ? "ok" : s.status === "red" ? "red" : "safe"}">${safe}</div><div class="l">safe tonight</div></div>
+      <div><div class="sign legal">${s.legal_kmh}</div><div class="l">legal for this vehicle</div></div>
+      <div><div class="sign">${s.posted_kmh ?? "-"}</div><div class="l">speed limit here</div></div>
+      <div><div class="sign ${s.status === "green" ? "ok" : s.status === "red" ? "red" : "safe"}">${safe}</div><div class="l">safe speed</div></div>
     </div>
     <div class="card"><b>Why:</b> ${esc(s.binding?.text || "No measured hazard limits this stretch.")}
       ${s.binding?.hazard_id ? `<br><a href="#" id="hz">Open H${s.binding.hazard_id} →</a>` : ""}</div>
     <div class="card small">${s.constraints.map((c) => `<div>${Math.round(c.kmh)} km/h · ${esc(c.text)}</div>`).join("") || "No constraints."}</div>
-    <div class="card small">Measured night speeds: ${s.v85_kmh != null ? `85th percentile <b>${Math.round(s.v85_kmh)} km/h</b>, ${s.gap_kmh > 0 ? `<b style="color:var(--fail)">${Math.round(s.gap_kmh)} km/h above safe</b>` : "within safe"}` : "no samples yet"}. ${s.lit ? "Street-lit." : "Unlit."}</div>
-    <div class="small muted">Safe speed = highest speed at which a driver can stop within the distance the hazard can be seen (IRC SSD, reaction 2.5 s). Assumptions in the README.</div>`;
+    <div class="card small">How fast people drive here at night: ${s.v85_kmh != null ? `85 in 100 stay under <b>${Math.round(s.v85_kmh)} km/h</b>, ${s.gap_kmh > 0 ? `<b style="color:var(--fail)">${Math.round(s.gap_kmh)} km/h above the safe speed</b>` : "within safe"}` : "no samples yet"}. ${s.lit ? "Street-lit." : "Unlit."}</div>
+    <div class="small muted">The safe speed is the highest one that still lets a driver stop in the distance they can see (IRC stopping distance, 2.5 s reaction).</div>`;
   $("#pane").scrollTop = 0;
   $("#back").onclick = () => { S.selS = null; selFilters(); drawProfile(); setTab("stretch"); };
   if (s.binding?.hazard_id) $("#hz").onclick = (e) => { e.preventDefault(); showHazard(s.binding.hazard_id); };
@@ -648,22 +672,22 @@ function showStretch(s) {
 // ================================================================= analyse
 function renderAnalyse(p) {
   p.innerHTML = `
-    <div class="card tool"><h4>📸 Rear check (flash / no-flash)</h4>
+    <div class="card tool"><h4>Check a truck's tape from two photos</h4>
       <div class="small muted">Two photos of a vehicle rear, a second apart: one with the phone torch, one without. The number plate is the brightness ruler.</div>
       <div class="row"><label class="small">Flash <input type="file" id="fl" accept="image/*"></label><label class="small">No flash <input type="file" id="nf" accept="image/*"></label></div>
       <div class="row"><select id="vc">${Object.keys(S.cfg.vehicle_classes).map((k) => `<option value="${k}">${esc(S.cfg.vehicle_classes[k].label)}</option>`).join("")}</select>
         <button id="smp1">Sample: fake tape</button><button id="smp2">Sample: genuine</button><button class="primary" id="go1">Check</button></div>
       <div id="r1"></div></div>
-    <div class="card tool"><h4>🎥 Patrol dashcam clip</h4>
-      <div class="small muted">Night video from a patrol car, plus its GPS log (CSV t,lat,lon,speed). Finds stopped heavy vehicles that return little light.</div>
+    <div class="card tool"><h4>Find dark trucks in a dashcam clip</h4>
+      <div class="small muted">Night video from a patrol car and its GPS log (CSV: t, lat, lon, speed). It finds stopped trucks that reflect too little light.</div>
       <div class="row"><label class="small">Video <input type="file" id="pv" accept="video/*"></label><label class="small">GPS <input type="file" id="pg" accept=".csv"></label></div>
       <div class="row"><label class="small">Patrol speed <input type="number" id="pe" value="60" style="width:70px"> km/h</label>
-        <button id="smp3">Use demo clip</button><button class="primary" id="go2">Analyse</button></div>
+        <button id="smp3">Use demo clip</button><button class="primary" id="go2">Find dark trucks</button></div>
       <div id="r2"></div></div>
-    <div class="card tool"><h4>📳 Vibration log</h4>
-      <div class="small muted">Accelerometer + GPS CSV from a phone in a bus or van (own format, Sensor Logger or phyphox). Finds humps, potholes and rough road.</div>
+    <div class="card tool"><h4>Find humps and potholes from a phone's motion log</h4>
+      <div class="small muted">A motion and GPS file from a phone in a bus or van. Works with our Drive app, Sensor Logger and phyphox.</div>
       <div class="row"><label class="small">Motion <input type="file" id="vf" accept=".csv"></label><label class="small">GPS file, if separate <input type="file" id="vg" accept=".csv"></label></div>
-      <div class="row"><button id="smp4">Use sample drive</button><button class="primary" id="go3">Ingest</button></div>
+      <div class="row"><button id="smp4">Use sample drive</button><button class="primary" id="go3">Find hazards</button></div>
       <div id="r3"></div></div>`;
   let s1 = null, s3 = null, s4 = null;
   const pickSample = (btns, on) => btns.forEach((b) => b.classList.toggle("on", b === on));
@@ -693,23 +717,23 @@ function renderAnalyse(p) {
       const g = $("#pg").files[0] || (s3 && await fetchFile("/demo-assets/patrol_gps.csv"));
       if (!v) throw new Error("Choose a video or the demo clip.");
       const r = await api("/api/patrol/analyse", { method: "POST", body: form({ video: v, gps: g, ego_kmh: $("#pe").value }) });
-      box.innerHTML = `<div class="small">${r.vehicles.length} vehicle(s) tracked, <b>${r.hazards.length} dark stopped</b> → ledger.</div>` +
-        r.vehicles.map((x) => `<div class="small">• track ${x.track}: ${x.stopped ? "stopped" : x.oncoming ? "oncoming" : "moving"}, returns ${Math.round(x.conspicuity * 100)}% of a compliant rear${x.dark ? " <b style='color:var(--fail)'>DARK</b>" : ""}${x.hazard_id ? ` → <a href="#" data-h="${x.hazard_id}">H${x.hazard_id}</a>` : ""}</div>`).join("");
+      box.innerHTML = `<div class="small">${r.vehicles.length} vehicle(s) tracked, <b>${r.hazards.length} dark and stopped</b>, added to the map.</div>` +
+        r.vehicles.map((x) => `<div class="small">• track ${x.track}: ${x.stopped ? "stopped" : x.oncoming ? "oncoming" : "moving"}, reflects ${Math.round(x.conspicuity * 100)}% of what a good rear does${x.dark ? " <b style='color:var(--fail)'>DARK</b>" : ""}${x.hazard_id ? ` → <a href="#" data-h="${x.hazard_id}">H${x.hazard_id}</a>` : ""}</div>`).join("");
       box.querySelectorAll("[data-h]").forEach((a) => (a.onclick = (e) => { e.preventDefault(); showHazard(+a.dataset.h); }));
-      toast(`${r.hazards.length} dark stopped vehicle(s) added to the ledger`, "ok");
-      await refresh();
+      toast(`${r.hazards.length} dark stopped trucks added to the map`, "ok");
+      await refresh({ keepPane: true });
     } catch (e) { box.textContent = e.message; }
   };
   $("#go3").onclick = async () => {
-    const box = $("#r3"); box.innerHTML = '<span class="spinner"></span> ingesting...';
+    const box = $("#r3"); box.innerHTML = '<span class="spinner"></span> reading the drive...';
     try {
       const f = $("#vf").files[0] || (s4 && await fetchFile("/samples/drive_rural_demo.csv"));
       if (!f) throw new Error("Choose a CSV or the sample.");
       const r = await api("/api/vibration/ingest", { method: "POST", body: form({ motion: f, gps: $("#vg").files[0] }) });
-      box.innerHTML = `<div class="small">${r.events.length} event(s), ${r.segments.filter((s) => s.class !== "smooth").length} rough segment(s) → ${r.hazards.length} ledger update(s).</div>` +
+      box.innerHTML = `<div class="small">${r.events.length} event(s), ${r.segments.filter((s) => s.class !== "smooth").length} rough part(s). ${r.hazards.length} hazard(s) added or confirmed on the map.</div>` +
         r.events.map((e) => `<div class="small">• ${e.kind} ${e.peak_g} g at ${Math.round(e.speed_kmh)} km/h</div>`).join("");
-      toast(`${r.hazards.length} ledger update(s) from the drive`, "ok");
-      await refresh();
+      toast(`${r.hazards.length} hazards added or confirmed`, "ok");
+      await refresh({ keepPane: true });
     } catch (e) { box.textContent = e.message; }
   };
 }
@@ -717,7 +741,7 @@ function renderAnalyse(p) {
 // ================================================================= copilot
 function renderCopilot(p) {
   p.innerHTML = `
-    <div class="small muted">Answers only from the ledger and the rules file, with citations. Engine: <b>${S.cfg.copilot_engine === "claude" ? "Claude" : "offline"}</b>${S.cfg.copilot_engine === "claude" ? "" : " (set ANTHROPIC_API_KEY for Claude, Tamil and Hindi)"}.</div>
+    <div class="small muted">Ask about the hazards on record or the rules. Every answer shows its source.${S.cfg.copilot_engine === "claude" ? "" : " Tamil and Hindi answers need the AI service, which is off on this server."}</div>
     <div class="chips">${["Which dark trucks are stopped tonight?", "Which stretch has the lowest safe speed?", "Open humps on this road", "What does Rule 104 say about tape?"].map((q) => `<button class="chip sug">${q}</button>`).join("")}</div>
     <div class="chat" id="chat">${S.chat.map((m) => `<div class="msg ${m.q ? "q" : "a"}">${esc(m.text)}${m.cites?.length ? `<div class="small muted">cites: ${m.cites.map(esc).join(", ")}</div>` : ""}${m.note ? `<div class="small muted">${esc(m.note)}</div>` : ""}</div>`).join("")}
       ${S.busy ? '<div class="msg a typing"><span></span><span></span><span></span></div>' : ""}</div>
@@ -747,8 +771,8 @@ async function renderProof(p) {
   p.innerHTML = `
     <div class="small muted">A hazard counts as fixed only when a later measurement shows it fixed.</div>
     <div class="grid2">
-      <div class="card"><div class="stat">${r.closed}<span class="muted small"> / ${r.total}</span></div><div class="muted small">items verified fixed</div></div>
-      <div class="card"><div class="stat">${st.red_before ?? "-"} → ${st.red_now ?? "-"}</div><div class="muted small">red stretches (goods, night) before vs now</div></div>
+      <div class="card"><div class="stat">${r.closed}<span class="muted small"> / ${r.total}</span></div><div class="muted small">hazards fixed and re-checked</div></div>
+      <div class="card"><div class="stat">${st.red_before ?? "-"} → ${st.red_now ?? "-"}</div><div class="muted small">unsafe pieces, before and now</div></div>
     </div>
     <div class="card"><h4>Fixed vs found, by kind</h4><div class="bars">${Object.entries(r.by_kind).map(([k, v]) => `
       <div class="b" style="grid-template-columns:120px 1fr 96px"><span>${KIND_ICON[k] || ""} ${esc(SHORT[k] || k)}</span>
@@ -776,24 +800,16 @@ function countUp(el) {
 }
 new MutationObserver(() => $("#pane").querySelectorAll(".stat, .sign, .big").forEach(countUp)).observe($("#pane"), { childList: true, subtree: true });
 
-// ================================================================= demo accounts
-// One click, no password: each account is a real owner type from the routing rules, so the queue,
-// the counts and the names on every action match what that office would see.
-const ACCOUNTS = [
-  { id: "state", name: "Road Safety Cell", org: "Tamil Nadu · every road", ini: "TN", color: "#1a73e8",
-    blurb: "The state view: every owner, every road.", mine: () => true },
-  { id: "nhai-vellore", name: "NHAI PIU Vellore", org: "NH-48 Chennai – Krishnagiri", ini: "NV", color: "#188038", route: "tn-chennai-krishnagiri",
-    blurb: "Highway owner: assign, fix, then prove it.", mine: (h) => /Vellore/.test(h.owner?.primary || "") },
-  { id: "patrol", name: "TN Highway Patrol", org: "Night patrol · all highways", ini: "HP", color: "#d93025",
-    blurb: "Dark stopped trucks and obstructions, right now.", mine: (h) => !!h.owner?.urgent || ["dark_vehicle", "obstruction"].includes(h.kind) },
-  { id: "pmgsy", name: "TN Rural Development", org: "PMGSY village roads", ini: "RD", color: "#e37400", route: "tn-rural-krishnagiri",
-    blurb: "Humps and potholes on village roads.", mine: (h) => /Rural Development/.test(h.owner?.primary || "") },
-  { id: "rto", name: "RTO Enforcement", org: "TN Transport Department", ini: "RT", color: "#7b3fe4",
-    blurb: "Trucks running with fake or faded tape.", mine: (h) => /Regional Transport/.test(h.owner?.primary || "") || h.kind === "tape_fail" },
-];
+// ================================================================= sign-in
+// The server decides what an office may change (nightproof/auth.py). canAct() mirrors that rule so the
+// right buttons show; mine() picks the hazards in an office's own list.
+const STYLE = { state: ["TN", "#1a73e8"], "nhai-vellore": ["NV", "#188038"], patrol: ["HP", "#c5221f"], "rural-roads": ["RD", "#b06000"], rto: ["RT", "#6a3bc0"] };
+const MINE = { state: () => true, owner: (h, a) => (h.owner?.primary || "").includes(a.route === "tn-rural-krishnagiri" ? "Rural" : a.name.split(" ").pop()),
+  patrol: (h) => !!h.owner?.urgent || ["dark_vehicle", "obstruction"].includes(h.kind), rto: (h) => h.kind === "tape_fail" };
+const office = (u) => ({ ...u, id: u.username, ini: STYLE[u.username]?.[0] || u.name.slice(0, 2).toUpperCase(), color: STYLE[u.username]?.[1] || "#5f6368", mine: (h) => MINE[u.role](h, u) });
 function isActive(h) { return !["closed", "rejected"].includes(h.status); }
-function acct() { return ACCOUNTS.find((a) => a.id === S.acct) || null; }
-function actorName() { const a = acct(); return a ? `${a.name} (demo)` : "officer"; }
+function acct() { return S.acct; }
+function canAct(h) { return !!S.acct && S.acct.mine(h); }
 function stateBounds() {
   const pts = S.routes.flatMap((r) => r.line.map(ll));
   return pts.length ? boundsOf(pts) : [[76.2, 8.0], [80.4, 13.5]]; // roads still loading: frame Tamil Nadu
@@ -801,51 +817,81 @@ function stateBounds() {
 
 function paintAccount() {
   const a = acct();
-  $("#acct").innerHTML = a ? `<i style="background:${a.color}">${a.ini}</i><span>${esc(a.name)}</span><small>▾</small>`
-    : `<i class="guest">👤</i><span>Sign in</span>`;
-  $("#acct").title = a ? `${a.name} (demo account). Click to switch.` : "Pick a demo account";
+  $("#acct").innerHTML = a ? `<i style="background:${a.color}">${a.ini}</i><span>${esc(a.name)}</span>${icon("chevron", 13)}` : `${icon("user", 16)}<span>Sign in</span>`;
+  $("#acct").title = a ? `Signed in as ${a.name}` : "Sign in to your office";
 }
 
-function setAccount(id) {
-  S.acct = id; S.scope = "mine"; S.filter = "all"; S.selH = null;
-  try { localStorage.np_acct = id; } catch { /* private window */ }
+function setAccount(user, hello = true) {
+  S.acct = user ? office(user) : null; S.scope = "mine"; S.filter = "all"; S.selH = null;
   paintAccount(); selFilters?.();
   const a = acct();
-  if (a.route && a.route !== S.route) selectRoute(a.route);
-  else if (a.route) { S.fitDone = false; refresh(); }
-  else { if (M) map.fitBounds(stateBounds(), { padding: padding(), duration: 1400 }); setTab("queue"); }
-  toast(`Signed in as ${a.name} · demo account`, "ok");
+  if (a?.route && a.route !== S.route) selectRoute(a.route);
+  else if (a?.route) { S.fitDone = false; refresh(); }
+  else { if (M && S.routes.length) map.fitBounds(stateBounds(), { padding: padding(), duration: 1400 }); setTab("queue"); }
+  if (hello && a) toast(`Signed in as ${a.name}`, "ok");
+}
+
+function accountMenu() {
+  if ($("#acct-menu")) return $("#acct-menu").remove();
+  const a = acct(), m = document.createElement("div"); m.id = "acct-menu"; m.className = "np-chrome";
+  m.innerHTML = `<b>${esc(a.name)}</b><span>${esc(a.org || "")}</span><button id="am-switch">Use another office</button><button id="am-out">Sign out</button>`;
+  document.body.append(m);
+  $("#am-switch").onclick = () => { m.remove(); openWelcome(); };
+  $("#am-out").onclick = async () => { m.remove(); await api("/api/logout", { method: "POST" }); setAccount(null); openWelcome(); };
 }
 
 function openWelcome() {
-  const w = $("#welcome"), act = S.hazards.filter(isActive);
-  $("#wl-grid").innerHTML = ACCOUNTS.map((a, i) => {
-    const mine = act.filter(a.mine), urg = mine.filter((h) => h.owner?.urgent).length;
-    return `<button class="wl-acct ${S.acct === a.id ? "cur" : ""}" data-id="${a.id}" style="--c:${a.color};animation-delay:${120 + i * 70}ms">
-      <i>${a.ini}</i><span class="tx"><b>${esc(a.name)}</b><span class="o">${esc(a.org)}</span><span class="d">${esc(a.blurb)}</span></span>
-      <em>${S.hazards.length ? `<b>${mine.length}</b> open${urg ? ` · <u>${urg} urgent</u>` : ""}` : '<span class="spinner"></span>'}</em></button>`;
-  }).join("");
-  $("#wl-grid").querySelectorAll(".wl-acct").forEach((b) => (b.onclick = () => { closeWelcome(); setAccount(b.dataset.id); }));
+  const w = $("#welcome"), d = S.cfg?.demo_logins, act = S.hazards.filter(isActive);
+  $("#si-demo").hidden = !d;
+  if (d) {
+    $("#si-demo-pass").textContent = d.password;
+    $("#wl-grid").innerHTML = d.users.map(office).map((a) => {
+      const mine = act.filter(a.mine), urg = mine.filter((h) => h.owner?.urgent).length;
+      return `<button type="button" class="wl-acct" data-id="${a.id}" style="--c:${a.color}"><i>${a.ini}</i><span class="tx"><b>${esc(a.name)}</b><span class="o">${esc(a.org)}</span></span>
+        <em>${S.hazards.length ? `<b>${mine.length}</b> open${urg ? `, <u>${urg} urgent</u>` : ""}` : '<span class="spinner"></span>'}</em></button>`;
+    }).join("");
+    $("#wl-grid").querySelectorAll(".wl-acct").forEach((b) => (b.onclick = () => {
+      $("#si-user").value = b.dataset.id; $("#si-pass").value = d.password; $("#si-err").textContent = "";
+      $("#wl-grid").querySelectorAll(".wl-acct").forEach((x) => x.classList.toggle("cur", x === b)); $("#si-go").focus();
+    }));
+  }
   if (w.hidden) { w.hidden = false; requestAnimationFrame(() => w.classList.add("on")); }
 }
-function closeWelcome() { const w = $("#welcome"); if (w.hidden) return; w.classList.remove("on"); setTimeout(() => (w.hidden = true), 300); }
+function closeWelcome() { const w = $("#welcome"); if (w.hidden) return; w.classList.remove("on"); setTimeout(() => (w.hidden = true), 250); }
+
+function openGuide() { $("#guide").hidden = false; $("#gd-ok").focus(); }
+function closeGuide() { $("#guide").hidden = true; try { localStorage.np_guide = "1"; } catch { /* private window */ } }
+const firstGuide = () => { let seen; try { seen = localStorage.np_guide; } catch { seen = "1"; } if (!seen && !S.touring) openGuide(); };
 
 function wireChrome() {
-  $("#acct").onclick = openWelcome;
+  $("#acct").onclick = (e) => { e.stopPropagation(); if (acct()) accountMenu(); else openWelcome(); };
+  $("#si-form").onsubmit = async (e) => {
+    e.preventDefault(); $("#si-go").disabled = true; $("#si-err").textContent = "";
+    try {
+      const u = await api("/api/login", { method: "POST", body: form({ username: $("#si-user").value, password: $("#si-pass").value }) });
+      $("#si-pass").value = ""; closeWelcome(); setAccount(u); firstGuide();
+    } catch (err) { $("#si-err").textContent = err.message; }
+    $("#si-go").disabled = false;
+  };
+  $("#help-btn").onclick = openGuide; $("#gd-ok").onclick = $("#gd-x").onclick = closeGuide;
+  $("#gd-tour").onclick = () => { closeGuide(); startTour(); };
+  $("#guide").onclick = (e) => { if (e.target.id === "guide") closeGuide(); };
+  const lg = (open) => { $("#lg-b").hidden = !open; $("#lg-t").setAttribute("aria-expanded", String(open)); };
+  $("#lg-t").onclick = () => lg($("#lg-b").hidden); if (innerWidth < 860) lg(false);
   $("#demo-btn").onclick = () => startTour();
   $("#phone-btn").onclick = (e) => { e.stopPropagation(); phonePop(); };
-  $("#wl-tour").onclick = () => { closeWelcome(); startTour(); };
-  $("#wl-skip").onclick = () => { closeWelcome(); if (!S.acct) setAccount("state"); };
+  $("#wl-skip").onclick = () => { closeWelcome(); firstGuide(); };
   $("#welcome").addEventListener("click", (e) => { if (e.target.id === "welcome" && S.acct) closeWelcome(); });
   document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape" && !$("#welcome").hidden && S.acct) closeWelcome();
+    if (e.key === "Escape" && !$("#guide").hidden) return closeGuide();
+    if (e.key === "Escape" && !$("#welcome").hidden) closeWelcome();
     if (!S.touring || /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName)) return;
     if (e.key === "Escape") endTour();
     if (e.key === "ArrowRight") goStep(T.i + 1);
     if (e.key === "ArrowLeft") goStep(Math.max(0, T.i - 1));
     if (e.key === " ") { e.preventDefault(); pauseTour(); }
   });
-  document.addEventListener("click", (e) => { const pp = $("#phone-pop"); if (pp && !pp.contains(e.target)) pp.remove(); });
+  document.addEventListener("click", (e) => { const pp = $("#phone-pop"); if (pp && !pp.contains(e.target)) pp.remove(); const am = $("#acct-menu"); if (am && !am.contains(e.target)) am.remove(); });
 }
 
 // ================================================================= live updates
@@ -890,8 +936,8 @@ async function phonePop() {
   try { await loadQR(); qr = (path) => { const q = window.qrcode(0, "M"); q.addData(location.origin + path); q.make(); return q.createSvgTag(4, 2); }; } catch { /* links still work */ }
   pop.innerHTML = `<div class="pp-t">Try it on a phone</div>
     <div class="pp-g">
-      <a href="/report/" target="_blank" rel="noopener"><span class="qr">${qr("/report/")}</span><b>📍 Report</b><span>Send a hazard with a photo. Watch it land on this map within seconds.</span></a>
-      <a href="/drive/" target="_blank" rel="noopener"><span class="qr">${qr("/drive/")}</span><b>🚛 Drive</b><span>Spoken alerts and the safe speed for the stretch ahead.</span></a>
+      <a href="/report/" target="_blank" rel="noopener"><span class="qr">${qr("/report/")}</span><b>Report</b><span>Send a hazard with a photo. Watch it land on this map within seconds.</span></a>
+      <a href="/drive/" target="_blank" rel="noopener"><span class="qr">${qr("/drive/")}</span><b>Drive</b><span>Spoken alerts and the safe speed for the stretch ahead.</span></a>
     </div><div class="pp-s">Scan with the phone camera. Both work offline after the first visit.</div>`;
   pop.addEventListener("click", (e) => e.stopPropagation());
   document.body.append(pop);
@@ -921,17 +967,17 @@ function tourSteps() {
   let dry = 0;
   return [
     { t: "Tamil Nadu, tonight", ms: 7000, hl: "#legend",
-      d: `${S.routes.length} roads, ${km} km, cut into 200 m stretches. Each one is coloured by the safe night speed for a loaded truck: green is fine at the limit, red is more than 10 km/h below it.`,
+      d: `${S.routes.length} roads, ${km} km, cut into 200 m stretches. Each one is coloured by the safe night speed for a loaded truck: green means the speed limit is safe, red means it is more than 10 km/h too fast.`,
       run: async () => { S.selH = null; S.filter = "all"; S.scope = "all"; setTab("queue"); if (M) map.fitBounds(stateBounds(), { padding: padding(), duration: 1800 }); await sleep(900); } },
-    { t: "One queue for every owner", ms: 6500, hl: "#pane .kpis",
+    { t: "One list for every office", ms: 6500, hl: "#pane .kpis",
       d: `${act.length} open hazards from four sensors anyone already has, ranked by severity × speed² × number of reports. Urgent patrol items always go first.` },
     { t: "A dark truck, seen by a patrol dashcam", ms: 7000, hl: "#pane .hero",
       d: "A truck stopped on the highway with no working tape: the dashcam pipeline flags it and it is on the map within seconds, marked urgent.",
       run: async () => { await showHazard(dark.id); await sleep(2200); } },
-    { t: "Evidence, not opinions", ms: 6500, hl: "#pane img.evidence",
-      d: "The frame, the measurement and every check, signed and timestamped. Nobody has to take anyone's word for it." },
+    { t: "The evidence", ms: 6500, hl: "#pane img.evidence",
+      d: "The frame, the measurement and every check, with the time. The plate is blanked." },
     { t: "Routed to the right owner", ms: 6500, hl: "#pane .kv",
-      d: "The routing rules pick the office that owns this kilometre, copy the Highway Patrol, and draft the notice. No phone tag." },
+      d: "The routing rules pick the office that owns this kilometre, copy the Highway Patrol, and draft the notice." },
     { t: "A safe speed for every 200 m", ms: 7500, hl: "#profile",
       d: "Curves, sight distance at night and measured hazards set a safe speed for each stretch. The chart puts it against the posted limit and real night speeds.",
       run: async () => { S.selH = null; selFilters(); setTab("stretch"); if (M && S.stretches.length) map.fitBounds(boundsOf(S.stretches.flatMap((s) => s.line.map(ll))), { padding: padding(), duration: 1600 }); await sleep(1200); } },
@@ -943,14 +989,14 @@ function tourSteps() {
       d: "Switch the map to Night and the whole screen follows: easier on the eyes in a control room at 2 am.",
       run: async () => { T.base = S.base; if (M) setBase("night"); await sleep(900); },
       done: async () => { if (M && T.base && S.base !== T.base) setBase(T.base); } },
-    { t: "Proof, not promises", ms: 7000, hl: "#pane .grid2",
+    { t: "Fixed means checked again", ms: 7000, hl: "#pane .grid2",
       d: "An item closes only when a fresh measurement passes: a new photo, a patrol pass or a smoother drive. Here is what changed on this road.",
       run: async () => { setTab("proof"); for (let k = 0; k < 20 && !$("#pane .grid2"); k++) await sleep(150); } },
     { t: "Ask in English, Tamil or Hindi", ms: 8000, hl: "#chat",
-      d: "The copilot answers only from the ledger and the rules, and cites them.",
+      d: "It answers only from the ledger and the rules, and cites them.",
       run: async () => { setTab("copilot"); await sleep(400); await typeAsk("Which dark trucks are stopped tonight?"); } },
-    { t: "That's NightProof", ms: 0, hl: null, final: true,
-      d: "Find it, fix it, prove it. Explore on your own, or press 📱 Phone to try the Drive and Report apps.",
+    { t: "That is the whole loop", ms: 0, hl: null, final: true,
+      d: "Find it, fix it, check it again. Explore on your own, or press Phone apps to try the Drive and Report apps.",
       run: async () => { setTab("queue"); if (M) map.fitBounds(stateBounds(), { padding: padding(), duration: 1800 }); } },
   ];
 }
@@ -991,12 +1037,12 @@ function arm(ms) {
   const bar = $("#tr-bar");
   requestAnimationFrame(() => { bar.style.transition = `width ${ms}ms linear`; bar.style.width = "100%"; });
   T.timer = setTimeout(() => goStep(T.i + 1), ms);
-  T.paused = false; $("#tr-pause").textContent = "❚❚";
+  T.paused = false; $("#tr-pause").innerHTML = icon("pause", 14);
 }
 function pauseTour() {
   if (!S.touring || T.cur?.final) return;
   if (T.paused) return arm(T.cur.ms);
-  clearTimeout(T.timer); T.paused = true; $("#tr-pause").textContent = "▶";
+  clearTimeout(T.timer); T.paused = true; $("#tr-pause").innerHTML = icon("play", 14);
   const bar = $("#tr-bar"), w = getComputedStyle(bar).width; bar.style.transition = "none"; bar.style.width = w;
 }
 async function endTour() {
@@ -1004,7 +1050,6 @@ async function endTour() {
   if (T.cur?.done) { const d = T.cur.done; T.cur = null; await d(); }
   S.touring = false; hl(null); document.body.classList.remove("touring");
   $("#tour").classList.remove("on"); setTimeout(() => ($("#tour").hidden = true), 300);
-  if (!S.acct) setAccount("state");
 }
 $("#tr-next").onclick = () => goStep(T.i + 1);
 $("#tr-prev").onclick = () => goStep(Math.max(0, T.i - 1));

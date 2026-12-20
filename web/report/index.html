@@ -11,13 +11,13 @@
       integrity="sha384-MinO0mNliZ3vwppuPOUnGa+iq619pfMhLVUXfC4LHwSCvF9H+6P/KO4Q7qBOYV5V" crossorigin="anonymous">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap">
-<link rel="stylesheet" href="/shared/np.css?v=8">
+<link rel="stylesheet" href="/shared/np.css?v=10">
 <link rel="stylesheet" href="report.css?v=5">
 </head>
 <body>
-<div id="demo" class="demo-banner" hidden>DEMO server: reports go to a demo ledger.</div>
+<div id="demo" class="demo-banner" hidden>Demo server: reports stay here and are not sent to any authority.</div>
 <header>
-  <div><b>◐ <span id="brand">NightProof</span> Report</b><div class="muted small">A road hazard, with proof</div></div>
+  <div><b><i data-i="logo" data-size="18"></i> <span id="brand">NightProof</span> Report</b><div class="muted small">A road hazard, with proof</div></div>
   <span id="net" class="pill">online</span>
 </header>
 <ol class="steps" id="steps"><li data-s="1" class="on"><i>1</i>What</li><li data-s="2"><i>2</i>Photo</li><li data-s="3"><i>3</i>Send</li></ol>
@@ -25,12 +25,12 @@
   <section>
     <h3>What did you see?</h3>
     <div class="kinds" id="kinds">
-      <button data-k="dark_vehicle"><span>🚛</span>Truck parked without lights</button>
-      <button data-k="damaged_road"><span>🕳</span>Pothole or broken road</button>
-      <button data-k="hump"><span>〰</span>Unmarked speed breaker</button>
-      <button data-k="missing_sign"><span>🚧</span>Missing sign or marking</button>
-      <button data-k="obstruction"><span>⛔</span>Obstruction on road</button>
-      <button data-k="other"><span>•</span>Something else</button>
+      <button data-k="dark_vehicle"><span><i data-i="truck" data-size="22"></i></span>Truck parked without lights</button>
+      <button data-k="damaged_road"><span><i data-i="pothole" data-size="22"></i></span>Pothole or broken road</button>
+      <button data-k="hump"><span><i data-i="hump" data-size="22"></i></span>Unmarked speed breaker</button>
+      <button data-k="missing_sign"><span><i data-i="sign" data-size="22"></i></span>Missing sign or marking</button>
+      <button data-k="obstruction"><span><i data-i="block" data-size="22"></i></span>Obstruction on road</button>
+      <button data-k="other"><span><i data-i="dot" data-size="22"></i></span>Something else</button>
     </div>
   </section>
 
@@ -39,13 +39,13 @@
     <div class="vf" id="vf">
       <video id="cam" playsinline muted hidden></video>
       <img id="shot" hidden alt="your photo">
-      <div class="vf-empty" id="vf-empty"><div style="font-size:42px">📷</div><button class="primary" id="open">Open camera</button></div>
+      <div class="vf-empty" id="vf-empty"><i data-i="camera" data-size="42"></i><button class="primary" id="open">Open camera</button></div>
       <div class="corners" id="corners" hidden><i></i><i></i><i></i><i></i></div>
       <div class="loc" id="loc" hidden></div>
       <div class="flash" id="flash"></div>
     </div>
     <div class="row center"><button class="shutter" id="take" disabled aria-label="Take photo"><span></span></button>
-      <button class="ghost" id="retake" hidden>↺ Retake</button></div>
+      <button class="ghost" id="retake" hidden><i data-i="replay" data-size="16"></i> Retake</button></div>
     <div id="mapbox" hidden><div id="rmap"></div><div id="nearby" class="small"></div></div>
   </section>
 
@@ -55,7 +55,7 @@
     <div id="out"></div>
   </section>
 
-  <div class="card small muted">🔒 Photos must be taken in this app, at the spot, now. The app adds your location and time and signs the photo on your phone, so it cannot be changed later. Your identity is a random key on this phone; nothing else is sent.</div>
+  <div class="card small muted"><i data-i="lock" data-size="15"></i> Photos must be taken in this app, at the spot, now. The app adds your location and time and signs the photo on your phone, so it cannot be changed later. Your identity is a random key on this phone; nothing else is sent.</div>
   <section>
     <h3>My reports</h3>
     <div id="queue" class="small muted"></div>
@@ -64,6 +64,6 @@
 </main>
 <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"
         integrity="sha384-SYKAG6cglRMN0RVvhNeBY0r3FYKNOJtznwA0v7B5Vp9tr31xAHsZC0DqkQ/pZDmj" crossorigin="anonymous"></script>
-<script type="module" src="report.js?v=7"></script>
+<script type="module" src="report.js?v=8"></script>
 </body>
 </html>

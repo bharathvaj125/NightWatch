@@ -319,14 +319,15 @@ def _snapshot(img, box, plate, v, enforcement):
     col = (60, 60, 240) if v["dark"] else (90, 200, 60)
     cv2.rectangle(out, (x - 4, y - 4), (x + w + 4, y + h + 4), col, 2)
     label = f"{'DARK' if v['dark'] else 'lit'} {'STOPPED' if v['stopped'] else 'moving'}  light {v['conspicuity']:.0%}"
-    cv2.putText(out, label, (max(0, x - 4), max(14, y - 10)), cv2.FONT_HERSHEY_SIMPLEX, 0.5, col, 1)
     H, W = out.shape[:2]
     x0, y0 = max(0, x - pad), max(0, y - pad)
     x1, y1 = min(W, x + w + pad), min(H, y + h + pad)
     crop = out[y0:y1, x0:x1]
-    if crop.shape[1] < 320:
-        s = 320 / max(1, crop.shape[1])
-        crop = cv2.resize(crop, None, fx=s, fy=s, interpolation=cv2.INTER_NEAREST)
+    # Small, distant vehicles are enlarged, and the label gets its own strip so it is never cut off.
+    k = max(1.0, 420 / crop.shape[1])
+    crop = cv2.resize(crop, None, fx=k, fy=k, interpolation=cv2.INTER_CUBIC)
+    crop = cv2.copyMakeBorder(crop, 30, 0, 0, 0, cv2.BORDER_CONSTANT, value=(24, 18, 14))
+    cv2.putText(crop, label, (10, 21), cv2.FONT_HERSHEY_SIMPLEX, 0.6, col, 1, cv2.LINE_AA)
     return cv2.imencode(".jpg", crop, [cv2.IMWRITE_JPEG_QUALITY, 85])[1].tobytes()
 
 

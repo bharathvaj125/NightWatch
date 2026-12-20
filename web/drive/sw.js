@@ -1,9 +1,9 @@
 // Lets the drive app open with no signal. API calls always go to the network;
 // the app shell is served from cache when the network fails. Map library, fonts
 // and map tiles you have already seen are kept too, so the map still draws offline.
-const CACHE = "nightproof-drive-v5", TILES = "nightproof-tiles-v2", MAX_TILES = 1500;
+const CACHE = "nightproof-drive-v6", TILES = "nightproof-tiles-v2", MAX_TILES = 1500;
 const SHELL = ["/drive/", "/drive/index.html", "/drive/drive.js", "/drive/drive.css", "/drive/manifest.json",
-  "/shared/np.css", "/shared/api.js", "/shared/map.js", "/shared/sign.js", "/shared/icon-192.png"];
+  "/shared/np.css", "/shared/api.js", "/shared/icons.js", "/shared/map.js", "/shared/sign.js", "/shared/icon-192.png"];
 const MAP_HOSTS = ["unpkg.com", "basemaps.cartocdn.com", "tiles.basemaps.cartocdn.com", "server.arcgisonline.com"];
 self.addEventListener("install", (e) => e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting())));
 self.addEventListener("activate", (e) => e.waitUntil(caches.keys().then((ks) =>

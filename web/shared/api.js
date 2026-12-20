@@ -1,4 +1,6 @@
 // Small helpers shared by the Command, Drive and Report apps.
+import { icon, KIND_NAME } from "/shared/icons.js?v=1";
+export { icon };
 export async function api(path, opts = {}) {
   const res = await fetch(path, opts);
   const ct = res.headers.get("content-type") || "";
@@ -17,8 +19,7 @@ export function form(obj) {
 }
 export const $ = (s, el = document) => el.querySelector(s);
 export const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-export const KIND_ICON = { dark_vehicle: "🚛", hump: "〰", pothole: "🕳", surface: "▦", tape_fail: "⚠", obstruction: "⛔",
-  missing_sign: "🚧", damaged_road: "🕳", other: "•" };
+export const KIND_ICON = Object.fromEntries(Object.entries(KIND_NAME).map(([k, n]) => [k, icon(n)]));
 export const ago = (ts) => { const h = (Date.now() / 1000 - ts) / 3600; return h < 1 ? `${Math.round(h * 60)} min` : h < 48 ? `${Math.round(h)} h` : `${Math.round(h / 24)} d`; };
 export async function fetchFile(url, name) {
   const b = await (await fetch(url)).blob();

@@ -3,7 +3,7 @@
     python scripts/import_field.py <folder with the photos> [--phone "Redmi Note 13"] [--condition dark]
 
 Two kinds of files are understood:
-  1. Saved by the Drive app's Self-check: np_<time>_<yes|no>_<class>_flash.jpg / _noflash.jpg. Labels come from the name.
+  1. Saved by the Drive app's Check my tape: np_<time>_<yes|no>_<class>_flash.jpg / _noflash.jpg. Labels come from the name.
   2. Plain camera photos, taken in strict order (torch ON, then torch OFF, for each vehicle). They are paired by
      time taken; labels are left blank for a person to fill in. Rows without a label are not evaluated.
 

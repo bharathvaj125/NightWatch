@@ -11,13 +11,13 @@ import os
 import tempfile
 from pathlib import Path
 
-from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.gzip import GZipMiddleware
 from starlette.concurrency import run_in_threadpool
 
-from . import __version__, config, geo, services
+from . import __version__, auth, config, geo, services
 from .copilot import Copilot, draft_notice
 from .ledger import Ledger, check_report
 from .ledger.db import KIND_TITLES
@@ -65,6 +65,45 @@ def create_app(db_path=None, seed: bool | None = None) -> FastAPI:
     def box(s):
         return None if not s else [int(v) for v in json.loads(s)]
 
+    # ---------------------------------------------------------- sign-in
+    def officer(request: Request) -> dict:
+        user = auth.read_session(request.cookies.get(auth.COOKIE))
+        if not user:
+            raise HTTPException(401, "Sign in to do this.")
+        return user
+
+    def own_hazard(hid: int, user: dict) -> dict:
+        h = ledger.hazard(hid)
+        if not h:
+            raise HTTPException(404)
+        if not auth.can_act(user, h):
+            raise HTTPException(403, f"H{hid} belongs to {h['owner']['primary']}. {user['name']} can read it but not change it.")
+        return h
+
+    @app.post("/api/login")
+    def login(request: Request, username: str = Form(...), password: str = Form(...)):
+        try:
+            user = auth.check_login(username, password, request.client.host if request.client else "")
+        except PermissionError as e:
+            raise HTTPException(429, str(e))
+        if not user:
+            raise HTTPException(401, "Wrong username or password.")
+        resp = JSONResponse(auth.public(user))
+        https = request.headers.get("x-forwarded-proto", request.url.scheme) == "https"
+        resp.set_cookie(auth.COOKIE, auth.make_session(user["username"]), max_age=auth.SESSION_S, httponly=True, samesite="lax", secure=https)
+        return resp
+
+    @app.post("/api/logout")
+    def logout():
+        resp = JSONResponse({"ok": True})
+        resp.delete_cookie(auth.COOKIE)
+        return resp
+
+    @app.get("/api/me")
+    def me(request: Request):
+        user = auth.read_session(request.cookies.get(auth.COOKIE))
+        return auth.public(user) if user else {}
+
     # ----------------------------------------------------------- basics
     @app.get("/api/config")
     def cfg():
@@ -72,7 +111,7 @@ def create_app(db_path=None, seed: bool | None = None) -> FastAPI:
         return {"brand": config.BRAND, "version": __version__, "vehicle_classes": config.VEHICLE_CLASSES,
                 "legal": LEGAL, "calibration": cal, "kinds": KIND_TITLES,
                 "copilot_engine": "claude" if copilot.llm_available() else "offline",
-                "demo_rows": ledger.stats()["demo_rows"]}
+                "demo_rows": (demo := ledger.stats()["demo_rows"]), "demo_logins": auth.demo_logins() if demo else None}
 
     @app.get("/api/stats")
     def stats():
@@ -118,7 +157,7 @@ def create_app(db_path=None, seed: bool | None = None) -> FastAPI:
     # ----------------------------------------------------------- patrol
     @app.post("/api/patrol/analyse")
     async def patrol(video: UploadFile = File(...), gps: UploadFile | None = File(None),
-                     ego_kmh: float = Form(60.0), hfov_deg: float = Form(100.0)):
+                     ego_kmh: float = Form(60.0), hfov_deg: float = Form(100.0), user: dict = Depends(officer)):
         from .patrol import analyse_video
         data = await read(video)
         gps_d = None
@@ -196,9 +235,10 @@ def create_app(db_path=None, seed: bool | None = None) -> FastAPI:
         return h
 
     @app.post("/api/hazards/{hid}/status")
-    def set_status(hid: int, status: str = Form(...), note: str = Form(""), actor: str = Form("officer")):
+    def set_status(hid: int, status: str = Form(...), note: str = Form(""), user: dict = Depends(officer)):
+        own_hazard(hid, user)
         try:
-            return ledger.set_status(hid, status, actor, note)
+            return ledger.set_status(hid, status, user["name"], note)
         except PermissionError as e:
             raise HTTPException(403, str(e))
         except (ValueError, KeyError) as e:
@@ -207,10 +247,9 @@ def create_app(db_path=None, seed: bool | None = None) -> FastAPI:
     @app.post("/api/hazards/{hid}/verify")
     async def verify(hid: int, method: str = Form(...), flash: UploadFile | None = File(None),
                      noflash: UploadFile | None = File(None), motion: UploadFile | None = File(None),
-                     photo: UploadFile | None = File(None), dark_found: bool = Form(True), marked: bool = Form(False)):
-        h = ledger.hazard(hid)
-        if not h:
-            raise HTTPException(404)
+                     photo: UploadFile | None = File(None), dark_found: bool = Form(True), marked: bool = Form(False),
+                     user: dict = Depends(officer)):
+        h = own_hazard(hid, user)
         media, measurement, fixed = None, {"method": method}, False
         if method == "flash_check" and flash is not None:
             from .vision import check_vehicle

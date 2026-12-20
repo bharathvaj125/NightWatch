@@ -8,15 +8,16 @@
 <link rel="icon" href="/shared/icon-192.png">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap">
-<link rel="stylesheet" href="/shared/np.css?v=8">
+<link rel="stylesheet" href="/shared/np.css?v=10">
 <link rel="stylesheet" href="story.css?v=5">
 </head>
 <body>
 <nav id="top">
-  <a class="brand" href="#hero"><span class="logo">◐</span> <b>NightProof</b></a>
+  <a class="brand" href="#hero"><i data-i="logo" data-size="24"></i> <b>NightProof</b></a>
   <div class="links">
     <a href="#sim">Stop in time?</a><a href="#ruler">The ruler</a><a href="#loop">How it works</a><a href="#state">Live map</a><a href="#film">Film</a>
-    <a class="cta" href="/command/">Open Command →</a>
+    <a href="/drive/">Drive</a><a href="/report/">Report</a>
+    <a class="cta" href="/command/">Sign in</a>
   </div>
 </nav>
 
@@ -32,7 +33,8 @@
     <div class="row hero-btns">
       <div class="seg" id="heroTape">
         <button data-q="1" class="on">Genuine tape</button>
-        <button data-q="0.04">Fake tape</button>
+        <button data-q="0.12">Fake tape</button>
+        <button data-q="0">No working tape</button>
       </div>
       <a class="btn primary" href="#sim">Try it yourself ↓</a>
     </div>
@@ -59,9 +61,9 @@
       </div>
       <div class="sim-ctrl reveal">
         <label>Tape brightness <b id="qv"></b>
-          <input type="range" id="q" min="2" max="100" value="100"></label>
+          <input type="range" id="q" min="0" max="100" value="100"></label>
         <div class="presets small">
-          <button data-q="100">Genuine</button><button data-q="35">Dusty</button><button data-q="10">Faded</button><button data-q="3">Fake</button>
+          <button data-q="100">Genuine</button><button data-q="35">Dusty</button><button data-q="12">Fake</button><button data-q="0">No tape</button>
         </div>
         <label>Your speed <b id="vv"></b>
           <input type="range" id="v" min="30" max="110" step="5" value="80"></label>
@@ -71,10 +73,10 @@
           <div><div class="mv" id="mStop">-</div><div class="ml">you need to stop</div></div>
           <div><div class="mv" id="mSafe">-</div><div class="ml">safe speed</div></div>
         </div>
-        <button class="btn primary big-btn" id="drive">▶ Drive</button>
+        <button class="btn primary big-btn" id="drive">Drive</button>
         <p class="small muted">Why the fourth root? Headlight light falls with distance², and the light coming back
           falls again with distance², so the tape's glow drops with distance⁴. Halve the tape and you lose only 16% of the distance,
-          but a fake tape (3%) loses 58% of it.</p>
+          but fake tape like the red film seized in Noida (12% of the required value) loses about 40% of it. With no working tape only the bare body is left, seen at about 55&nbsp;m in our model.</p>
       </div>
     </div>
   </div>
@@ -94,7 +96,7 @@
     <div class="ruler-grid">
       <div class="ruler-stage reveal">
         <canvas id="rulerCanvas"></canvas>
-        <button class="btn flash" id="snap">⚡ Flash check</button>
+        <button class="btn flash" id="snap">Take the photo</button>
       </div>
       <div class="ruler-ctrl reveal">
         <div class="seg" id="rulerTape">
@@ -123,38 +125,38 @@
     <div class="sec-head reveal">
       <div class="num">03</div>
       <div><h2>From one photo to a road that is provably safer.</h2>
-      <p class="muted">Four sensors anyone already has, one ledger that only closes a problem when a new measurement shows it fixed.</p></div>
+      <p class="muted">Four sensors anyone already has, one shared list. A problem closes only when a new measurement shows it is fixed.</p></div>
     </div>
     <div class="steps">
       <svg class="wire" viewBox="0 0 1000 20" preserveAspectRatio="none"><path d="M0 10 H1000"/></svg>
       <article class="step reveal" style="--d:0s">
-        <div class="ico">📸</div><h3>Flash check</h3>
+        <div class="ico"><i data-i="torch" data-size="30"></i></div><h3>Flash check</h3>
         <p>Two phone photos at a toll plaza or check post. Tape vs plate gives a 0-100 score, with the photo as evidence.</p>
         <div class="tag">Officer · fleet owner · driver</div>
       </article>
       <article class="step reveal" style="--d:.12s">
-        <div class="ico">🎥</div><h3>Patrol camera</h3>
+        <div class="ico"><i data-i="video" data-size="30"></i></div><h3>Patrol camera</h3>
         <p>A dashcam on a highway patrol car spots trucks that are stopped and dark, and puts them on the map at once.</p>
         <div class="tag">NHAI patrol · Highway police</div>
       </article>
       <article class="step reveal" style="--d:.24s">
-        <div class="ico">🚌</div><h3>Ride along</h3>
+        <div class="ico"><i data-i="bus" data-size="30"></i></div><h3>Ride along</h3>
         <p>A phone on a bus dashboard logs speed breakers and potholes from vibration, and turns them into safe speeds per 200 m.</p>
         <div class="tag">State buses · school vans</div>
       </article>
       <article class="step reveal" style="--d:.36s">
-        <div class="ico">🔏</div><h3>Proof ledger</h3>
+        <div class="ico"><i data-i="shield" data-size="30"></i></div><h3>Shared list</h3>
         <p>Signed reports, routed to the right owner. Closed only by a fresh check that passes, never by a click.</p>
         <div class="tag">PWD · NHAI · RTO</div>
       </article>
     </div>
     <div class="live reveal" id="live">
-      <div><div class="cnt" data-k="hazards">0</div><div class="muted small">hazards in the ledger</div></div>
+      <div><div class="cnt" data-k="hazards">0</div><div class="muted small">hazards on record</div></div>
       <div><div class="cnt" data-k="evidence">0</div><div class="muted small">pieces of evidence</div></div>
       <div><div class="cnt" data-k="closed">0</div><div class="muted small">verified fixed</div></div>
-      <div><div class="cnt" data-k="red">0</div><div class="muted small">red stretches on NH-48 (Tamil Nadu), before → now</div></div>
+      <div><div class="cnt" data-k="red">0</div><div class="muted small">unsafe 200 m pieces on NH-48, before → now</div></div>
     </div>
-    <p class="small muted center">Live from this server's ledger. Demo rows are synthetic and are marked as such in Command.</p>
+    <p class="small muted center">Live from this server. These are demo hazards, not field measurements.</p>
   </div>
 </section>
 
@@ -164,9 +166,8 @@
     <div class="sec-head reveal">
       <div class="num">04</div>
       <div><h2>All of Tamil Nadu, on one map.</h2>
-      <p class="muted">Ten roads and about 1,800&nbsp;km of highway, cut into 200&nbsp;m stretches. Each stretch is coloured by
-         the safe night speed for a loaded truck, against the posted limit. Live from the same ledger Command uses:
-         hover a road, or pick one from the list.</p></div>
+      <p class="muted">Ten roads, about 1,800&nbsp;km, in pieces of 200&nbsp;m. <b>Red</b> means a loaded truck at the speed limit could not stop in
+         time there tonight. Green means it could. Point at a road, or pick one from the list.</p></div>
     </div>
     <div class="state-grid">
       <div class="state-map reveal">
@@ -179,7 +180,7 @@
         <div class="tiles">
           <div><div class="cnt" data-s="roads">0</div><div class="muted small">roads</div></div>
           <div><div class="cnt" data-s="km">0</div><div class="muted small">km watched</div></div>
-          <div><div class="cnt red" data-s="red">0</div><div class="muted small">red stretches</div></div>
+          <div><div class="cnt red" data-s="red">0</div><div class="muted small">unsafe 200 m pieces</div></div>
           <div><div class="cnt" data-s="open">0</div><div class="muted small">open hazards</div></div>
         </div>
         <div class="road-list" id="roadList"></div>
@@ -194,16 +195,15 @@
     <div class="sec-head reveal">
       <div class="num">05</div>
       <div><h2>Watch it work.</h2>
-      <p class="muted">First, the real Command app driving itself: demo accounts, the guided tour, and a phone report landing live.
-         Then the explainer, under a minute, and the patrol pipeline flagging trucks stopped with their tape dark.</p></div>
+      <p class="muted">The two-minute film shows the real apps at work, from the tape check to the verified fix.</p></div>
     </div>
     <figure class="reveal film-main"><video src="/demo-assets/nightproof_app_demo.mp4" controls playsinline preload="metadata" poster="/demo-assets/app_demo_poster.jpg"></video>
-      <figcaption>The app, recorded as it runs: <a href="/command/?tour=1">play the same guided demo yourself →</a></figcaption></figure>
+      <figcaption>Every screen is the running app. <a href="/command/?tour=1">Take the tour yourself</a></figcaption></figure>
     <div class="films">
       <figure class="reveal"><video id="trailer" src="/demo-assets/nightproof_explainer.mp4" controls playsinline preload="metadata" poster="/demo-assets/explainer_poster.jpg"></video>
-        <figcaption>NightProof in 53 seconds</figcaption></figure>
+        <figcaption>How it works, in 53 seconds</figcaption></figure>
       <figure class="reveal"><video src="/demo-assets/patrol_demo_web.mp4" muted loop autoplay playsinline preload="metadata"></video>
-        <figcaption>Patrol camera: dark stopped trucks get flagged</figcaption></figure>
+        <figcaption>What the patrol dashcam sees (rendered test clip)</figcaption></figure>
     </div>
   </div>
 </section>
@@ -213,14 +213,14 @@
   <div class="wrap center">
     <h2 class="reveal">Open the apps.</h2>
     <div class="apps">
-      <a class="app reveal" href="/command/" style="--d:0s"><div class="ico">🗺️</div><b>Command</b><span>For the road owner: map, action queue, proof, copilot.</span><em>Desktop · NHAI, PWD, RTO</em></a>
-      <a class="app reveal" href="/drive/" style="--d:.1s"><div class="ico">🚛</div><b>Drive</b><span>For the driver: spoken alerts, tape self-check, record the road.</span><em>Phone · drivers and fleets</em></a>
-      <a class="app reveal" href="/report/" style="--d:.2s"><div class="ico">📍</div><b>Report</b><span>For anyone: a signed photo report that works offline.</span><em>Phone · anyone, even offline</em></a>
+      <a class="app reveal" href="/command/" style="--d:0s"><div class="ico"><i data-i="map" data-size="30"></i></div><b>Command</b><span>For the road owner: map, work list and proof of repair.</span><em>Desktop · NHAI, PWD, RTO</em></a>
+      <a class="app reveal" href="/drive/" style="--d:.1s"><div class="ico"><i data-i="truck" data-size="30"></i></div><b>Drive</b><span>For the driver: spoken alerts, tape self-check, record the road.</span><em>Phone · drivers and fleets</em></a>
+      <a class="app reveal" href="/report/" style="--d:.2s"><div class="ico"><i data-i="pin" data-size="30"></i></div><b>Report</b><span>For anyone: a signed photo report that works offline.</span><em>Phone · anyone, even offline</em></a>
     </div>
     <p class="small muted">NightProof is a proof of concept. Scores are calibrated on synthetic scenes until field photo pairs are in.</p>
   </div>
 </section>
 
-<script type="module" src="story.js?v=5"></script>
+<script type="module" src="story.js?v=8"></script>
 </body>
 </html>

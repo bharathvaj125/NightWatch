@@ -14,3 +14,4 @@ results/explainer_stills/
 # field photos show number plates: they go in the submission ZIP, not in the public repo
 data/samples/*.jpg
 data/samples/labels.csv
+.video_cache/

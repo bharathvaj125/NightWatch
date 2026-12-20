@@ -1,4 +1,5 @@
-# Keeps the free Render instance awake while judges may visit, so nobody waits ~60 s for a cold start.
+# Pings the free Render instance so it sleeps less. GitHub often delays or skips scheduled runs, so the first
+# visit can still take about a minute.
 # Indian daytime only (07:30 to 23:30 IST) and only until the end of January 2027: Render's free plan has
 # 750 instance hours a month shared by every free service on the account.
 name: keep-warm

@@ -1,5 +1,5 @@
-import { api, form, $, esc, ago, KIND_ICON, toast, fmtDist } from "/shared/api.js?v=4";
-import { ML, COLORS, BASEMAPS, fc, hazardFC, installImages, setData, circle, savedBase, rememberBase } from "/shared/map.js?v=7";
+import { api, form, $, esc, ago, KIND_ICON, toast, fmtDist } from "/shared/api.js?v=5";
+import { ML, COLORS, BASEMAPS, fc, hazardFC, installImages, setData, circle, savedBase, rememberBase } from "/shared/map.js?v=8";
 import { signReport, reporterId } from "/shared/sign.js";
 
 const st = { kind: null, stream: null, blob: null, meta: null, motion: [], sent: false, hazards: null };
@@ -64,9 +64,9 @@ async function take() {
   try {
     const g = await where();
     st.meta = { lat: g.latitude, lon: g.longitude, accuracy_m: g.accuracy, capture_ts: ts, captured_in_app: true, motion: st.motion.slice(-30) };
-    $("#loc").textContent = `📍 ±${Math.round(g.accuracy)} m · ${new Date(ts).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`;
+    $("#loc").textContent = `±${Math.round(g.accuracy)} m · ${new Date(ts).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`;
     showMap(g.latitude, g.longitude, g.accuracy);
-  } catch (e) { st.meta = null; $("#loc").textContent = "⚠ " + e.message; toast(e.message, "err"); }
+  } catch (e) { st.meta = null; $("#loc").textContent = e.message; toast(e.message, "err"); }
   ready();
 }
 
@@ -111,7 +111,7 @@ async function send() {
   const meta = await signReport(st.blob, { ...st.meta, kind: st.kind, note: $("#note").value.trim() });
   const item = { meta, img: await toB64(st.blob) };
   st.blob = null; st.meta = null; $("#note").value = "";
-  if (!navigator.onLine) { queue(item); done(); $("#out").innerHTML = `<div class="card result">📥 <b>Saved on this phone.</b> It will send itself when you are back online (within 72 h).</div>`; return; }
+  if (!navigator.onLine) { queue(item); done(); $("#out").innerHTML = `<div class="card result"><b>Saved on this phone.</b> It will send itself when you are back online (within 72 h).</div>`; return; }
   $("#out").innerHTML = '<span class="spinner"></span> sending...';
   await upload(item, true);
   done();
@@ -128,7 +128,7 @@ async function upload(item, show) {
     const r = await api("/api/reports", { method: "POST", body: form({ photo: new File([blob], "r.jpg", { type: "image/jpeg" }), meta: JSON.stringify(item.meta) }) });
     if (show) {
       $("#out").innerHTML = r.accepted
-        ? `<div class="card result"><b style="color:var(--pass)">✓ Received.</b> Hazard H${r.hazard_id}${r.merged ? " (others reported it too, so it gets stronger)" : ""}. The road authority sees it now.<div style="margin-top:6px">${checks(r.checks)}</div></div>`
+        ? `<div class="card result"><b style="color:var(--pass)">Received.</b> Hazard H${r.hazard_id}${r.merged ? " (others reported it too, so it gets stronger)" : ""}. The road authority sees it now.<div style="margin-top:6px">${checks(r.checks)}</div></div>`
         : `<div class="card result"><b style="color:var(--fail)">Not accepted.</b>${checks(r.checks)}</div>`;
       if (r.accepted) toast("Report received", "ok");
     }
@@ -150,7 +150,7 @@ function queue(item) {
 }
 function renderQueue() {
   const q = JSON.parse(localStorage.getItem(QKEY) || "[]");
-  $("#queue").textContent = q.length ? `📥 ${q.length} report(s) waiting for network.` : "";
+  $("#queue").textContent = q.length ? `${q.length} report(s) waiting for network.` : "";
 }
 async function flush() {
   if (!navigator.onLine) return;

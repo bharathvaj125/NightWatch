@@ -1,7 +1,7 @@
 // Shared vector-map helpers for the Command, Drive and Report apps.
 // MapLibre GL draws everything on the GPU, so hundreds of stretches and pins
 // stay smooth while zooming, rotating and tilting.
-import { KIND_ICON } from "/shared/api.js?v=4";
+import { PATHS, KIND_NAME } from "/shared/icons.js?v=1";
 
 export const ML = window.maplibregl;
 // Google's own palette: traffic green / orange / red, link blue.
@@ -59,17 +59,21 @@ export function stretchFC(stretches) {
 export function hazardFC(hazards) {
   return fc(hazards.filter((h) => h.status !== "rejected").map((h) => ({
     type: "Feature",
-    properties: { id: h.id, kind: KIND_ICON[h.kind] ? h.kind : "other", tone: toneOf(h), title: h.title, status: h.status,
+    properties: { id: h.id, kind: KIND_NAME[h.kind] ? h.kind : "other", tone: toneOf(h), title: h.title, status: h.status,
       prio: h.priority || 0, urgent: !!(h.owner?.urgent && !["closed", "rejected"].includes(h.status)),
       closed: h.status === "closed" },
     geometry: { type: "Point", coordinates: [h.lon, h.lat] },
   })));
 }
 
-const EMOJI_FONT = '"Segoe UI Emoji","Apple Color Emoji","Noto Color Emoji",system-ui,sans-serif';
+// Draw one of our line icons centred on (x, y).
+function drawIcon(g, name, x, y, size, color) {
+  g.save(); g.translate(x - size / 2, y - size / 2); g.scale(size / 24, size / 24);
+  g.strokeStyle = color; g.lineWidth = 2.4; g.lineCap = g.lineJoin = "round"; g.stroke(new Path2D(PATHS[name])); g.restore();
+}
 
 // The one big marker: a Google-style teardrop, used only for the selected hazard.
-export function pinImage(emoji, color) {
+export function pinImage(name, color) {
   const r = 2, W = 28 * r, H = 38 * r, cx = W / 2, cy = 13 * r, R = 11.5 * r;
   const c = document.createElement("canvas"); c.width = W; c.height = H;
   const g = c.getContext("2d");
@@ -81,19 +85,19 @@ export function pinImage(emoji, color) {
   g.closePath();
   g.fillStyle = color; g.fill(); g.lineWidth = 1.5 * r; g.strokeStyle = "rgba(0,0,0,.18)"; g.stroke();
   g.beginPath(); g.arc(cx, cy, R - 3 * r, 0, 7); g.fillStyle = "#fff"; g.fill();
-  g.font = `${11 * r}px ${EMOJI_FONT}`; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText(emoji, cx, cy + r);
+  drawIcon(g, name, cx, cy, 12.5 * r, color);
   return g.getImageData(0, 0, W, H);
 }
 
 // Small round badge with the hazard's icon, shown only when zoomed in close.
-export function badgeImage(emoji, color) {
+export function badgeImage(name, color) {
   const r = 2, S = 22 * r, h = S / 2;
   const c = document.createElement("canvas"); c.width = c.height = S;
   const g = c.getContext("2d");
   g.beginPath(); g.arc(h, h + 0.6 * r, h - 1.2 * r, 0, 7); g.fillStyle = "rgba(0,0,0,.22)"; g.fill();
   g.beginPath(); g.arc(h, h, h - 1.5 * r, 0, 7); g.fillStyle = "#fff"; g.fill();
   g.beginPath(); g.arc(h, h, h - 3.2 * r, 0, 7); g.fillStyle = color; g.fill();
-  g.font = `${10.5 * r}px ${EMOJI_FONT}`; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText(emoji, h, h + 0.8 * r);
+  drawIcon(g, name, h, h, 11.5 * r, "#fff");
   return g.getImageData(0, 0, S, S);
 }
 
@@ -121,7 +125,7 @@ export function installImages(map, { pulse = true } = {}) {
   map.on("styleimagemissing", (e) => {
     if (map.hasImage(e.id)) return;
     const m = /^(pin|badge)-([a-z_]+)-([a-z]+)$/.exec(e.id);
-    if (m) map.addImage(e.id, (m[1] === "pin" ? pinImage : badgeImage)(KIND_ICON[m[2]] || "•", COLORS[m[3]] || COLORS.grey), { pixelRatio: 2 });
+    if (m) map.addImage(e.id, (m[1] === "pin" ? pinImage : badgeImage)(KIND_NAME[m[2]] || "dot", COLORS[m[3]] || COLORS.grey), { pixelRatio: 2 });
     else if (e.id === "pulse" && pulse) map.addImage("pulse", pulsingDot(map), { pixelRatio: 2 });
   });
 }

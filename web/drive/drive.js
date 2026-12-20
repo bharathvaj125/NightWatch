@@ -1,5 +1,5 @@
-import { api, form, $, esc, KIND_ICON, toast, fmtDist, gauge, animateGauges } from "/shared/api.js?v=4";
-import { ML, COLORS, BASEMAPS, ll, fc, hazardFC, installImages, labelAnchor, setData, boundsOf, savedBase, rememberBase } from "/shared/map.js?v=7";
+import { icon, api, form, $, esc, KIND_ICON, toast, fmtDist, gauge, animateGauges } from "/shared/api.js?v=5";
+import { ML, COLORS, BASEMAPS, ll, fc, hazardFC, installImages, labelAnchor, setData, boundsOf, savedBase, rememberBase } from "/shared/map.js?v=8";
 
 const st = { watch: null, sim: null, spoken: new Set(), last: 0, pos: null, speed: null, heading: null, rec: null,
   adv: null, advPos: null, routes: [], segments: [], hazards: [], fitted: false, banner: "" };
@@ -167,21 +167,21 @@ function overSpeed() {
 }
 function setBanner(cls, ico, big, text) {
   const key = cls + ico + big + text; if (key === st.banner) return; st.banner = key;
-  $("#banner").className = "banner " + cls; $("#b-ico").textContent = ico; $("#b-big").textContent = big; $("#b-text").textContent = text;
+  $("#banner").className = "banner " + cls; $("#b-ico").innerHTML = ico; $("#b-big").textContent = big; $("#b-text").textContent = text;
 }
 // Distance to the next hazard counts down between server lookups, from how far the car has moved.
 function banner() {
   const a = st.adv;
-  if (!a) { setNext(null); return setBanner("calm", nav.active ? "📡" : "🛣", nav.active ? "Finding your road" : "Ready", nav.active ? "Looking up the road you are on" : "Start GPS, or Simulate a night drive on NH-48 near Vellore"); }
-  if (!a.on_route) { setNext(null); $("#next").hidden = true; return setBanner("calm", "📍", "Off the pilot roads", a.message || ""); }
+  if (!a) { setNext(null); return setBanner("calm", nav.active ? icon("signal", 26) : icon("road", 26), nav.active ? "Finding your road" : "Ready", nav.active ? "Looking up the road you are on" : "Start GPS, or try a demo night drive on NH-48 near Vellore"); }
+  if (!a.on_route) { setNext(null); $("#next").hidden = true; return setBanner("calm", icon("pin", 26), "Off the pilot roads", a.message || ""); }
   const moved = st.advPos && st.pos ? hav(st.advPos, st.pos) : 0;
   const al = (a.alerts || []).map((x) => ({ ...x, d: Math.max(0, x.distance_m - moved) })).filter((x) => x.d < 2500 && x.distance_m - moved > -40);
   const x = al[0], y = al[1];
   $("#next").hidden = !y; if (y) $("#next").textContent = `Then: ${y.title} in ${fmtDist(y.d)}`;
-  if (!x) { setNext(null); return setBanner("clear", "✓", "Road clear", `No reported hazard in the next 2.5 km · km ${(a.chainage_m / 1000).toFixed(1)}`); }
+  if (!x) { setNext(null); return setBanner("clear", icon("check", 26), "Road clear", `No reported hazard in the next 2.5 km · km ${(a.chainage_m / 1000).toFixed(1)}`); }
   const danger = ["dark_vehicle", "obstruction"].includes(x.kind);
   const slow = a.slow_to_kmh && st.speed && st.speed > a.slow_to_kmh + 3 ? ` · slow to ${Math.round(a.slow_to_kmh)}` : "";
-  setBanner(danger ? "danger" : "warn", KIND_ICON[x.kind] || "⚠", fmtDist(x.d), `${x.title}${x.side ? ` on the ${x.side}` : ""}${slow}`);
+  setBanner(danger ? "danger" : "warn", KIND_ICON[x.kind] || icon("sign", 26), fmtDist(x.d), `${x.title}${x.side ? ` on the ${x.side}` : ""}${slow}`);
   setNext(x.hazard_id);
 }
 function setNext(id) {
@@ -291,7 +291,7 @@ async function check(fl, nf) {
       ${r.annotated_url ? `<img class="evidence" src="${r.annotated_url}" alt="checked photo">` : ""}
       <div class="small muted">${r.warnings.map(esc).join("<br>")}</div></div>
       ${nf ? `<div class="card small"><b>Field test:</b> what do your own eyes say, up close? This saves both photos to the phone with your answer in the file name.
-        <div class="row" style="margin-top:8px"><button data-truth="yes">👍 Tape is good</button><button data-truth="no">👎 Bad, fake or missing</button></div></div>` : ""}`;
+        <div class="row" style="margin-top:8px"><button data-truth="yes">Tape is good</button><button data-truth="no">Bad, fake or missing</button></div></div>` : ""}`;
     animateGauges($("#res"));
     $("#res").querySelectorAll("[data-truth]").forEach((btn) => (btn.onclick = () => saveField(btn, fl, nf)));
   } catch (e) { $("#res").textContent = e.message; }
@@ -305,7 +305,7 @@ async function saveField(btn, fl, nf) {
     const a = document.createElement("a"); a.href = URL.createObjectURL(f); a.download = `${base}_${which}.jpg`;
     document.body.append(a); a.click(); a.remove(); await wait(600);
   }
-  btn.parentElement.innerHTML = "✓ Saved two photos to Downloads. Next vehicle.";
+  btn.parentElement.innerHTML = "Saved two photos to Downloads. Next vehicle.";
 }
 
 // --------------------------------------------------------- road record

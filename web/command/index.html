@@ -10,21 +10,21 @@
       integrity="sha384-MinO0mNliZ3vwppuPOUnGa+iq619pfMhLVUXfC4LHwSCvF9H+6P/KO4Q7qBOYV5V" crossorigin="anonymous">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap">
-<link rel="stylesheet" href="/shared/np.css?v=8">
-<link rel="stylesheet" href="command.css?v=9">
+<link rel="stylesheet" href="/shared/np.css?v=10">
+<link rel="stylesheet" href="command.css?v=12">
 </head>
 <body class="cmd">
-<div id="demo" class="demo-banner" hidden>DEMO DATA: every row below was produced by running NightProof's pipelines on synthetic scenes and simulated drives. It is not a field measurement.</div>
+<div id="demo" class="demo-banner" hidden>Demo data: rendered scenes and simulated drives on real Tamil Nadu roads. These are not field measurements.</div>
 <header>
-  <div class="brand"><span class="logo">◐</span> <b id="brand">NightProof</b> <span class="muted">Command</span></div>
+  <div class="brand"><i data-i="logo" data-size="24"></i> <b id="brand">NightProof</b> <span class="muted">Command</span></div>
   <div class="ctl">
     <select id="route" title="Road"></select>
     <select id="vehicle" title="Safe speed for">
-      <option value="goods">🚛 Goods vehicle</option><option value="bus">🚌 Bus</option><option value="car">🚗 Car</option>
-      <option value="motorcycle">🏍 Motorcycle</option><option value="three_wheeler">🛺 Three-wheeler</option>
+      <option value="goods">Truck</option><option value="bus">Bus</option><option value="car">Car</option>
+      <option value="motorcycle">Motorcycle</option><option value="three_wheeler">Three-wheeler</option>
     </select>
-    <label class="switch"><input type="checkbox" id="night" checked><span>🌙 Night</span></label>
-    <label class="switch" id="wet-sw"><input type="checkbox" id="wet"><span>🌧 Rain</span></label>
+    <label class="switch"><input type="checkbox" id="night" checked><span><i data-i="moon" data-size="14"></i> Night</span></label>
+    <label class="switch" id="wet-sw"><input type="checkbox" id="wet"><span><i data-i="rain" data-size="14"></i> Rain</span></label>
   </div>
   <nav class="links">
     <a href="/story/">Story</a>
@@ -33,8 +33,9 @@
   </nav>
   <div class="hright">
     <span id="live-dot" title="Live: new reports and status changes appear within seconds">Live</span>
-    <button id="demo-btn" class="hbtn" title="A 75-second guided demo of the real app">▶ Demo</button>
-    <button id="phone-btn" class="hbtn" title="Open the Drive and Report apps on a phone">📱 Phone</button>
+    <button id="help-btn" class="hbtn" title="What the map shows and how to use it"><i data-i="info" data-size="15"></i> How to use</button>
+    <button id="demo-btn" class="hbtn" title="A 75-second tour of the app"><i data-i="play" data-size="13"></i> Tour</button>
+    <button id="phone-btn" class="hbtn" title="Open the Drive and Report apps on a phone"><i data-i="phone" data-size="14"></i> Phone apps</button>
     <button id="acct" class="acct"></button>
   </div>
 </header>
@@ -42,56 +43,94 @@
   <div id="mapwrap" class="with-profile">
     <div id="map"></div>
     <div id="search" class="np-chrome" role="search">
-      <span class="ico">⌕</span>
-      <input id="q-search" placeholder="Search hazards, H12, km 14.2 or a place" autocomplete="off" spellcheck="false" aria-label="Search the map">
+      <span class="ico"><i data-i="search" data-size="17"></i></span>
+      <input id="q-search" placeholder="Search a town, a hazard or km 112" autocomplete="off" spellcheck="false" aria-label="Search the map">
       <span class="kbd" id="q-kbd">/</span>
-      <button id="q-clear" class="ghost" hidden aria-label="Clear">✕</button>
+      <button id="q-clear" class="ghost" hidden aria-label="Clear"><i data-i="x" data-size="14"></i></button>
       <div id="q-results" hidden></div>
     </div>
-    <div id="legend" class="np-chrome" aria-label="Map legend"><b>Safe speed at night</b><span>OK<span class="ramp"><i style="background:#34a853"></i><i style="background:#f57c00"></i><i style="background:#ea4335"></i></span>unsafe</span><span class="hz"><i></i>open hazard</span></div>
+    <div id="legend" class="np-chrome" aria-label="Map legend">
+      <button id="lg-t" aria-expanded="true"><b id="lg-q">Can a truck at the speed limit stop in time tonight?</b><i data-i="chevron" data-size="15"></i></button>
+      <div id="lg-b">
+        <div><i class="ln" style="background:#34a853"></i>Yes, the limit is safe</div>
+        <div><i class="ln" style="background:#f57c00"></i>Up to 10 km/h too fast</div>
+        <div><i class="ln" style="background:#ea4335"></i>No, far too fast</div>
+        <div><i class="rg">7</i>Hazards here. Click to zoom in</div>
+        <div><i class="rg hot">3</i>One of them is urgent</div>
+      </div></div>
     <div id="live-stack"></div>
     <div id="tour" hidden role="dialog" aria-label="Guided demo">
-      <div class="tr-top"><span class="tr-badge">▶ Guided demo</span><span id="tr-n"></span>
-        <span class="tr-btns"><button id="tr-prev" title="Back (←)">‹</button><button id="tr-pause" title="Pause (space)">❚❚</button><button id="tr-next" title="Next (→)">›</button><button id="tr-exit" title="Exit (Esc)">✕</button></span></div>
+      <div class="tr-top"><span class="tr-badge">Tour</span><span id="tr-n"></span>
+        <span class="tr-btns"><button id="tr-prev" title="Back (←)">‹</button><button id="tr-pause" title="Pause (space)"><i data-i="pause" data-size="14"></i></button><button id="tr-next" title="Next (→)">›</button><button id="tr-exit" title="Exit (Esc)"><i data-i="x" data-size="14"></i></button></span></div>
       <h3 id="tr-t"></h3><p id="tr-d"></p>
-      <div id="tr-final" class="row" hidden><button class="primary" id="tr-explore">Explore on my own</button><button id="tr-again">↺ Replay</button></div>
+      <div id="tr-final" class="row" hidden><button class="primary" id="tr-explore">Explore on my own</button><button id="tr-again">Replay</button></div>
       <div class="tr-bar"><i id="tr-bar"></i></div>
     </div>
-    <div id="hint" class="small np-chrome">Right-click the map: safe speed at any point</div>
-    <div id="profile">
+        <div id="profile">
       <div class="phead">
-        <b>Speed profile</b><span class="muted small" id="p-sub"></span>
-        <span class="lg small"><i style="background:var(--fail)"></i>safe &lt; posted −10 <i style="background:var(--warn)"></i>below posted <i style="background:var(--pass)"></i>ok
-          <i class="dash"></i>posted <i style="background:var(--accent)"></i>measured night speed (85th pct)</span>
+        <b>Speed along this road</b><span class="muted small" id="p-sub"></span>
+        <span class="lg small"><i style="background:var(--fail)"></i>unsafe at the limit <i style="background:var(--warn)"></i>slightly too fast <i style="background:var(--pass)"></i>safe
+          <i class="dash"></i>speed limit <i style="background:var(--accent)"></i>how fast people drive at night</span>
       </div>
       <div class="pbody"><canvas id="p-cv"></canvas><div id="p-tip" hidden></div></div>
     </div>
   </div>
   <aside>
     <nav id="tabs">
-      <button data-tab="queue" class="on"><span>⚡</span>Queue<em id="b-queue"></em></button>
-      <button data-tab="stretch"><span>📈</span>Stretches<em id="b-stretch"></em></button>
-      <button data-tab="analyse"><span>🔬</span>Analyse</button>
-      <button data-tab="copilot"><span>💬</span>Copilot</button>
-      <button data-tab="proof"><span>✅</span>Proof</button>
+      <button data-tab="queue" class="on"><span><i data-i="list" data-size="19"></i></span>To do<em id="b-queue"></em></button>
+      <button data-tab="stretch"><span><i data-i="gauge" data-size="19"></i></span>Speeds<em id="b-stretch"></em></button>
+      <button data-tab="analyse"><span><i data-i="camera" data-size="19"></i></span>Check</button>
+      <button data-tab="copilot"><span><i data-i="chat" data-size="19"></i></span>Ask</button>
+      <button data-tab="proof"><span><i data-i="shield" data-size="19"></i></span>Fixed</button>
     </nav>
     <section id="pane"><div class="skel"></div><div class="skel"></div><div class="skel"></div></section>
   </aside>
 </main>
 <div id="welcome" hidden>
-  <div class="wl-card" role="dialog" aria-labelledby="wl-h">
-    <div class="wl-brand"><span class="logo">◐</span> <b>NightProof</b> <span>Command</span><em>Tamil Nadu pilot</em></div>
-    <h1 id="wl-h">Who's on duty tonight?</h1>
-    <p>Pick a demo account to open your own queue. No password: this server holds synthetic demo data, and every action is logged under the account's name.</p>
-    <div class="wl-grid" id="wl-grid"></div>
-    <div class="wl-foot">
-      <button class="primary" id="wl-tour">▶ Watch the 75-second demo</button>
-      <button class="ghost" id="wl-skip">Just explore the state view →</button>
+  <div class="si-card" role="dialog" aria-labelledby="si-h">
+    <div class="si-left">
+      <div class="si-brand"><i data-i="logo" data-size="30"></i> <b>NightProof</b> <span>Command</span></div>
+      <h1 id="si-h">Sign in to your office</h1>
+      <form id="si-form">
+        <label>Username<input id="si-user" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required></label>
+        <label>Password<input id="si-pass" name="password" type="password" autocomplete="current-password" required></label>
+        <div id="si-err" role="alert"></div>
+        <button class="primary" id="si-go" type="submit">Sign in</button>
+      </form>
+      <button class="ghost" id="wl-skip">Look around without signing in</button>
+      <p class="si-note"><b>Driver or citizen?</b> You don't need an account. Open <a href="/drive/">Drive</a> for night warnings or <a href="/report/">Report</a> to send a hazard.</p>
     </div>
+    <div class="si-right" id="si-demo" hidden>
+      <h2>Demo offices</h2>
+      <p>Choose one to fill in the form. Each office sees its own list and can only change its own items.</p>
+      <div class="wl-grid" id="wl-grid"></div>
+      <p class="si-pass">Password for every demo office: <code id="si-demo-pass"></code></p>
+    </div>
+  </div>
+</div>
+<div id="guide" hidden>
+  <div class="gd-card" role="dialog" aria-labelledby="gd-h">
+    <button class="ghost" id="gd-x" aria-label="Close"><i data-i="x"></i></button>
+    <h2 id="gd-h">How to use this map</h2>
+    <p class="gd-lead">Every road is cut into 200 m pieces. The colour answers one question: <b>can a driver doing the speed limit stop in time tonight?</b></p>
+    <div class="gd-steps">
+      <div><b>1. Look for red</b><span>On a red piece, the speed limit is more than 10 km/h too fast for what a driver can see there.</span></div>
+      <div><b>2. Click it</b><span>You see the safe speed and the reason: a dark truck, an unmarked hump, broken road or a sharp curve.</span></div>
+      <div><b>3. Act on it</b><span>Assign the work or send the drafted notice. It turns green only after a new check shows it is fixed.</span></div>
+    </div>
+    <h3>What you get from it</h3>
+    <table><tbody>
+      <tr><th>Road owner<small>NHAI, Highways, Rural Development</small></th><td>Which 200 m to repair first, with the photo, the measurement and a ready notice.</td></tr>
+      <tr><th>Highway Patrol</th><td>The exact kilometre of every dark stopped truck, most urgent first.</td></tr>
+      <tr><th>RTO</th><td>Trucks whose tape failed the check, with evidence for a notice.</td></tr>
+      <tr><th>Road Safety Cell</th><td>Which roads are most dangerous at night, and proof of what was really fixed.</td></tr>
+      <tr><th>Driver</th><td>Nothing to read here. The <a href="/drive/">Drive</a> app turns this map into spoken warnings.</td></tr>
+    </tbody></table>
+    <div class="row gd-foot"><button class="primary" id="gd-ok">Show me the map</button><button id="gd-tour">Watch the 75-second tour</button></div>
   </div>
 </div>
 <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"
         integrity="sha384-SYKAG6cglRMN0RVvhNeBY0r3FYKNOJtznwA0v7B5Vp9tr31xAHsZC0DqkQ/pZDmj" crossorigin="anonymous"></script>
-<script type="module" src="app.js?v=10"></script>
+<script type="module" src="app.js?v=15"></script>
 </body>
 </html>

@@ -1,5 +1,5 @@
 {
- "generated": "2026-12-16 09:27",
+ "generated": "2026-12-20 15:13",
  "field_rear": null,
  "synthetic_rear": {
   "metrics": {
@@ -12,7 +12,7 @@
    "recall_noncompliant": 1.0,
    "false_alarm_rate": 0.0
   },
-  "median_ms": 596.5,
+  "median_ms": 609.0,
   "failures": []
  },
  "synthetic_card": {

@@ -39,7 +39,7 @@ body.drive { display: flex; flex-direction: column; --sheet-h: 170px; }
 .grab { width: 40px; height: 4px; border-radius: 2px; background: #3a4656; margin: 0 auto; }
 .between { justify-content: space-between; flex-wrap: nowrap; }
 .where { min-width: 0; } .where #why { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-button.big { padding: 12px 16px; font-size: 15px; border-radius: 12px; flex: 1; }
+button.big .ni, #voice .ni { display: inline-block; } button.big { display: inline-flex; align-items: center; justify-content: center; gap: 6px; white-space: nowrap; padding: 12px 16px; font-size: 15px; border-radius: 12px; flex: 1; }
 button.danger { background: #3a1214; border-color: var(--fail); color: #ffb4b4; }
 .switch { position: relative; cursor: pointer; font-size: 13px; }
 .switch input { position: absolute; opacity: 0; pointer-events: none; }
@@ -50,7 +50,7 @@ button.danger { background: #3a1214; border-color: var(--fail); color: #ffb4b4; 
 
 .bottomnav { display: flex; background: #0e141b; border-top: 1px solid var(--line); padding-bottom: env(safe-area-inset-bottom); z-index: 10; }
 .bottomnav button { flex: 1; border: 0; border-radius: 0; background: transparent; color: var(--muted); display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 8px 0; font-size: 11px; }
-.bottomnav button span { font-size: 20px; filter: grayscale(.8); transition: filter .2s, transform .2s; }
+.bottomnav button span { font-size: 20px; transition: filter .2s, transform .2s; }
 .bottomnav button.on { color: var(--accent); } .bottomnav button.on span { filter: none; transform: translateY(-1px) scale(1.1); }
 
 /* self-check viewfinder */
