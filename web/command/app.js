@@ -691,11 +691,18 @@ function renderAnalyse(p) {
       <div id="r3"></div></div>`;
   let s1 = null, s3 = null, s4 = null;
   const pickSample = (btns, on) => btns.forEach((b) => b.classList.toggle("on", b === on));
-  $("#smp1").onclick = (e) => { s1 = "fake"; pickSample([$("#smp1"), $("#smp2")], e.target); $("#r1").innerHTML = '<span class="small muted">sample: fake tape (synthetic)</span>'; };
-  $("#smp2").onclick = (e) => { s1 = "genuine"; pickSample([$("#smp1"), $("#smp2")], e.target); $("#r1").innerHTML = '<span class="small muted">sample: genuine tape (synthetic)</span>'; };
-  $("#smp3").onclick = () => { s3 = true; $("#r2").innerHTML = '<span class="small muted">demo clip selected (synthetic, 33 s)</span>'; };
-  $("#smp4").onclick = () => { s4 = true; $("#r3").innerHTML = '<span class="small muted">sample drive selected (synthetic)</span>'; };
-  $("#go1").onclick = async () => {
+  const clear = (...ids) => ids.forEach((id) => ($(id).value = ""));
+  // One press on a sample runs it.
+  $("#smp1").onclick = (e) => { s1 = "fake"; clear("#fl", "#nf"); pickSample([$("#smp1"), $("#smp2")], e.target); $("#go1").onclick(); };
+  $("#smp2").onclick = (e) => { s1 = "genuine"; clear("#fl", "#nf"); pickSample([$("#smp1"), $("#smp2")], e.target); $("#go1").onclick(); };
+  $("#smp3").onclick = () => { s3 = true; clear("#pv", "#pg"); $("#go2").onclick(); };
+  $("#smp4").onclick = () => { s4 = true; clear("#vf", "#vg"); $("#go3").onclick(); };
+  const once = (id, fn) => ($(id).onclick = async () => {
+    if ($(id).disabled) return;
+    $(id).disabled = true;
+    try { await fn(); } finally { if ($(id)) $(id).disabled = false; }
+  });
+  once("#go1", async () => {
     const box = $("#r1"); box.innerHTML = '<span class="spinner"></span> checking...';
     try {
       const fl = $("#fl").files[0] || (s1 && await fetchFile(`/samples/rear_${s1}_flash.jpg`));
@@ -709,8 +716,8 @@ function renderAnalyse(p) {
         ${r.annotated_url ? `<img class="evidence" src="${r.annotated_url}" alt="annotated">` : ""}`;
       animateGauges(box);
     } catch (e) { box.textContent = e.message; }
-  };
-  $("#go2").onclick = async () => {
+  });
+  once("#go2", async () => {
     const box = $("#r2"); box.innerHTML = '<span class="spinner"></span> analysing (about 30 s on a laptop, up to 90 s on the free online server)...';
     try {
       const v = $("#pv").files[0] || (s3 && await fetchFile("/demo-assets/patrol_demo.mp4"));
@@ -723,8 +730,8 @@ function renderAnalyse(p) {
       toast(`${r.hazards.length} dark stopped trucks added to the map`, "ok");
       await refresh({ keepPane: true });
     } catch (e) { box.textContent = e.message; }
-  };
-  $("#go3").onclick = async () => {
+  });
+  once("#go3", async () => {
     const box = $("#r3"); box.innerHTML = '<span class="spinner"></span> reading the drive...';
     try {
       const f = $("#vf").files[0] || (s4 && await fetchFile("/samples/drive_rural_demo.csv"));
@@ -735,7 +742,7 @@ function renderAnalyse(p) {
       toast(`${r.hazards.length} hazards added or confirmed`, "ok");
       await refresh({ keepPane: true });
     } catch (e) { box.textContent = e.message; }
-  };
+  });
 }
 
 // ================================================================= copilot
