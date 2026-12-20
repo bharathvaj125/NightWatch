@@ -165,9 +165,13 @@ Features we plan but have not built: live vehicle-to-vehicle warnings, links to 
 
 ## 8. Team
 
-| Member | Built |
+Chennai Institute of Technology
+
+| Member | Role |
 |---|---|
-| Bharathvaj S, team lead, Chennai Institute of Technology | Idea, software, testing, deck and video |
+| Bharathvaj S | Team lead |
+| Keerthana R | Team member |
+| Lingesh R | Team member |
 
 ## Repository
 
